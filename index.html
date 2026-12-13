@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Web-App für einen Intralogistik-Leitstand: Anlagenlayout mit Ampelstatus, Kennzahlensystem, Schichtbericht und JSON-Datenschnittstelle. Demonstrator mit simulierten Daten.">
+<title>Leitstand Intralogistik</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Layout: Kopfzeile mit Reitern; im Leitstand erst die vier Top-Kennzahlen, dann das Anlagenlayout in voller Breite, darunter Bereichsdetail und Störungsliste.
+     Ein einziges dunkles Thema, bewusst gewählt: die Seite soll wie eine Leitstandswand wirken. */
+  color-scheme:dark;
+  --bg:#0d1218; --surface:#151c25; --raised:#1c2531; --line:#283444; --axis:#3d4d61;
+  --ink:#e9eef4; --ink-2:#9aa8b8;
+  --accent:#338ced; --series-2:#e76624;
+  --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d;
+  --edge:#62768f; --on-accent:#06121f; --radius:10px;
+  --font-display:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif;
+  --font-body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--font-body);-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,dl,dd,figure{margin:0}
+.wrap{max-width:1400px;margin:0 auto;padding:20px 20px 40px;display:flex;flex-direction:column;gap:16px}
+
+/* Kopf */
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
+.top h1{font:600 26px/1.1 var(--font-display);letter-spacing:.01em;text-wrap:balance}
+.top .sub{color:var(--ink-2);font-size:14px;margin-top:4px}
+.meta{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+.meta .kv{display:flex;flex-direction:column;line-height:1.15}
+.meta small{color:var(--ink-2);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.meta b{font:600 18px var(--font-display);font-variant-numeric:tabular-nums}
+.src{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--axis);border-radius:99px;padding:5px 12px;font-size:13px;color:var(--ink);text-decoration:none;background:var(--surface)}
+.src:hover{border-color:var(--ink-2)}
+.src i{width:8px;height:8px;border-radius:50%;background:var(--ink-2)}
+.src.ext i{background:var(--accent)}
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs a{padding:10px 16px;color:var(--ink-2);text-decoration:none;font:600 16px var(--font-display);letter-spacing:.02em;border-bottom:3px solid transparent;margin-bottom:-1px;white-space:nowrap;border-radius:4px 4px 0 0}
+.tabs a:hover{color:var(--ink);background:var(--surface)}
+.tabs a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent)}
+a:focus-visible,button:focus-visible,select:focus-visible,.node:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+section.view{display:none;flex-direction:column;gap:16px}
+section.view.on{display:flex}
+
+/* Karten */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.card-h{display:flex;flex-wrap:wrap;gap:10px 16px;justify-content:space-between;align-items:flex-start}
+.card h2{font:600 18px/1.2 var(--font-display);letter-spacing:.01em}
+.card h3{font:600 14px/1.2 var(--font-display);letter-spacing:.02em}
+.hint{color:var(--ink-2);font-size:13px;max-width:75ch}
+.scroll{overflow-x:auto}
+
+/* Status */
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px 3px 7px;border-radius:99px;font-size:12.5px;font-weight:500;white-space:nowrap;background:var(--raised);border:1px solid var(--line)}
+.pill svg{width:11px;height:11px;flex:none}
+.pill.s1{background:color-mix(in srgb,var(--warn) 14%,var(--surface));border-color:color-mix(in srgb,var(--warn) 45%,var(--surface))}
+.pill.s2{background:color-mix(in srgb,var(--crit) 20%,var(--surface));border-color:color-mix(in srgb,var(--crit) 60%,var(--surface))}
+.tag{display:inline-block;background:var(--ink);color:var(--bg);font:600 11px var(--font-display);letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:99px}
+
+/* Kennzahl-Karten */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--good);border-radius:var(--radius);padding:14px 14px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.kpi.s1{border-left-color:var(--warn)} .kpi.s2{border-left-color:var(--crit)}
+.kpi header{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
+.kpi h3{font:500 14px/1.25 var(--font-body);color:var(--ink-2)}
+.kpi .val{font:600 32px/1.1 var(--font-display);font-variant-numeric:tabular-nums}
+.kpi .val small{font:500 14px var(--font-body);color:var(--ink-2);margin-left:6px}
+.kpi .thr,.kpi .shifts,.cap{font-size:12px;color:var(--ink-2)}
+.kpi .shifts{display:flex;gap:16px;border-top:1px solid var(--line);padding-top:6px;margin-top:2px}
+.kpi .shifts b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.chart{position:relative;width:100%;touch-action:pan-y}
+.chart svg,.bars svg{display:block}
+.chart text,.bars text,#plant text{font-family:var(--font-body)}
+
+/* Anlagenlayout */
+.lage{font-size:14px;margin-top:4px;padding-left:10px;border-left:3px solid var(--good);max-width:95ch}
+.lage.s1{border-left-color:var(--warn)} .lage.s2{border-left-color:var(--crit)}
+.sim{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sim label{font-size:12px;color:var(--ink-2);letter-spacing:.06em;text-transform:uppercase}
+select,.btn{font:500 14px var(--font-body);color:var(--ink);background:var(--raised);border:1px solid var(--axis);border-radius:6px;padding:7px 12px}
+.btn{cursor:pointer;font-weight:600}
+.btn:hover{border-color:var(--ink-2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn.danger{background:var(--crit);border-color:var(--crit);color:#fff}
+#plant{width:100%;min-width:940px;height:auto}
+.node{cursor:pointer}
+.node .box{fill:var(--raised);stroke:var(--line);stroke-width:1}
+.node:hover .box{stroke:var(--ink-2)}
+.node.sel .box{stroke:var(--accent);stroke-width:2}
+.node .nm{fill:var(--ink);font-size:14px;font-weight:600}
+.node .st{fill:var(--ink-2);font-size:11.5px}
+.node .v{fill:var(--ink);font:600 28px var(--font-display)}
+.node .th{fill:var(--ink-2);font-size:11px}
+.node .trk{fill:var(--line)}
+.lvl0{fill:var(--good)} .lvl1{fill:var(--warn)} .lvl2{fill:var(--crit)}
+.capt{fill:var(--ink-2);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.edge{fill:none;stroke:var(--edge);stroke-width:2;stroke-dasharray:6 6;marker-end:url(#arr);animation:flow 1s linear infinite}
+.edge.slow{animation-duration:3s}
+.edge.stop{stroke:var(--crit);stroke-dasharray:2 5;animation:none;marker-end:url(#arrx)}
+@keyframes flow{to{stroke-dashoffset:-12}}
+@media (prefers-reduced-motion:reduce){.edge{animation:none}}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12.5px;color:var(--ink-2);align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend svg{width:11px;height:11px}
+
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px}
+.two.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media (max-width:1050px){.two,.two.even{grid-template-columns:minmax(0,1fr)}}
+textarea,pre.json{font:13px/1.45 ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px 12px;width:100%}
+textarea{min-height:230px;resize:vertical}
+pre.json{margin:0;max-height:420px;overflow:auto;white-space:pre}
+code{font:13px ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.msg{font-size:13.5px;padding-left:10px;border-left:3px solid var(--axis);white-space:pre-line}
+.msg.ok{border-left-color:var(--good)} .msg.err{border-left-color:var(--crit)}
+input[type=file],input[type=url]{font:14px var(--font-body);color:var(--ink);background:var(--raised);border:1px solid var(--axis);border-radius:6px;padding:6px 10px;max-width:100%}
+input[type=url]{flex:1 1 260px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px 16px}
+.stats dt{font-size:12px;color:var(--ink-2)}
+.stats dd{font:600 19px var(--font-display);font-variant-numeric:tabular-nums}
+.stats dd small{font:400 12px var(--font-body);color:var(--ink-2)}
+
+/* Tabellen */
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{font-weight:500;color:var(--ink-2);font-size:12px;text-align:left;white-space:nowrap}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}
+td.nw{white-space:nowrap}
+.meter{display:inline-block;width:110px;height:8px;border-radius:4px;vertical-align:middle;margin-right:8px;overflow:hidden}
+.meter i{display:block;height:100%;border-radius:4px}
+.m0{background:color-mix(in srgb,var(--good) 22%,var(--surface))} .m0 i{background:var(--good)}
+.m1{background:color-mix(in srgb,var(--warn) 22%,var(--surface))} .m1 i{background:var(--warn)}
+.m2{background:color-mix(in srgb,var(--crit) 26%,var(--surface))} .m2 i{background:var(--crit)}
+
+/* Kennzahlen-Hierarchie */
+.levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.levels div{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+.levels b{display:block;font:600 16px var(--font-display)}
+.levels small{color:var(--ink-2);font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.levels p{color:var(--ink-2);font-size:13px;margin-top:2px}
+.sec-h{display:flex;flex-direction:column;gap:2px;margin-top:8px}
+.sec-h small{color:var(--ink-2);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.sec-h h2{font:600 20px var(--font-display)}
+
+/* Steckbriefe */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{font:500 14px var(--font-body);color:var(--ink-2);background:transparent;border:1px solid var(--axis);border-radius:99px;padding:6px 14px;cursor:pointer}
+.chips button[aria-pressed="true"]{color:var(--bg);background:var(--ink);border-color:var(--ink)}
+.sheets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:12px}
+.sheet .lv{color:var(--ink-2);font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.sheet .formula{font:500 13.5px ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.sheet dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 12px;font-size:13.5px}
+.sheet dt{color:var(--ink-2)}
+@media (max-width:480px){.sheet dl{grid-template-columns:1fr;gap:0 0}.sheet dd{margin-bottom:6px}}
+
+/* Bericht */
+.report{max-width:1000px}
+.summary{font-size:15.5px;line-height:1.6;max-width:72ch}
+.rep-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.foot{color:var(--ink-2);font-size:12.5px;max-width:95ch}
+
+#tip{position:fixed;z-index:10;pointer-events:none;background:#000;color:#fff;border:1px solid var(--axis);border-radius:6px;padding:5px 9px;font-size:12.5px;white-space:nowrap;display:none;font-variant-numeric:tabular-nums}
+#tip b{font-weight:600}
+
+@media print{
+  :root,:root[data-skin]{--bg:#fff;--surface:#fff;--raised:#f3f5f7;--line:#d5dae0;--axis:#b3bcc7;--ink:#111;--ink-2:#555;--accent:#1f6fd0;--good:#0aac23;color-scheme:light}
+  .tabs,.meta,.noprint,#tip,section.view:not(#tab-schichtbericht){display:none!important}
+  #tab-schichtbericht{display:flex!important}
+  .wrap{padding:0}
+  .card{border:0;padding:0}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Leitstand Intralogistik</h1>
+      <p class="sub">Hochautomatisiertes Logistikzentrum · Fashion und Lifestyle</p>
+    </div>
+    <div class="meta">
+      <a class="src" id="srcPill" href="#schnittstelle"><i></i><span id="srcPillTxt">Datenquelle: Simulator</span></a>
+      <span class="kv"><small id="dateTxt">Datum</small><b id="clock">00:00:00</b></span>
+      <span class="kv"><small>Schicht</small><b id="shiftTxt">Früh 06:00–14:00</b></span>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Ansichten">
+    <a href="#leitstand">Leitstand</a>
+    <a href="#kennzahlen">Kennzahlen</a>
+    <a href="#steckbriefe">Steckbriefe</a>
+    <a href="#schichtbericht">Schichtbericht</a>
+    <a href="#schnittstelle">Datenschnittstelle</a>
+  </nav>
+
+  <main>
+    <!-- ───────── Leitstand ───────── -->
+    <section class="view" id="tab-leitstand">
+      <div class="tiles" id="tiles"></div>
+
+      <article class="card">
+        <div class="card-h">
+          <div>
+            <h2>Anlagenlayout und Materialfluss</h2>
+            <p class="lage" id="lage"></p>
+          </div>
+          <div class="sim">
+            <label for="simArea">Testfall</label>
+            <select id="simArea"></select>
+            <button class="btn" id="simBtn" type="button">Störung simulieren</button>
+          </div>
+        </div>
+        <div class="scroll"><svg id="plant" viewBox="0 0 1260 312" role="group" aria-label="Schematisches Anlagenlayout mit Status je Bereich"></svg></div>
+        <div class="legend">
+          <span><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" class="lvl0"/></svg>Normal</span>
+          <span><svg viewBox="0 0 12 12"><path d="M6 1 11.5 11H.5Z" class="lvl1"/></svg>Warnung</span>
+          <span><svg viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="2" class="lvl2"/></svg>Alarm</span>
+          <span><span class="tag">Engpass</span>Bereich mit der höchsten Auslastung</span>
+          <span>Prozentwert: Ist-Durchsatz zu Nenndurchsatz. Bereich anklicken für Details.</span>
+        </div>
+      </article>
+
+      <div class="two">
+        <article class="card" id="detail"></article>
+        <article class="card">
+          <div class="card-h">
+            <div>
+              <h2>Störungen der letzten 24 Stunden</h2>
+              <p class="hint">Neueste zuerst. Eine neue Störung erscheint als offen, bis sie einem Verantwortlichen zugewiesen ist.</p>
+            </div>
+          </div>
+          <div class="scroll">
+            <table style="min-width:700px">
+              <thead><tr><th>Beginn</th><th>Bereich</th><th>Störung</th><th>Priorität</th><th>Status</th><th>Verantwortlich</th><th class="n">Dauer</th></tr></thead>
+              <tbody id="incBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ───────── Kennzahlen ───────── -->
+    <section class="view" id="tab-kennzahlen">
+      <div class="levels">
+        <div><small>Ebene 1 · Top-Kennzahlen</small><b>Wie steht die Anlage?</b><p>Vier Werte für die Gesamtlage und das Reporting.</p></div>
+        <div><small>Ebene 2 · Bereichskennzahlen</small><b>Wo liegt es?</b><p>Auslastung und Verfügbarkeit je Förder- und Lagersystem.</p></div>
+        <div><small>Ebene 3 · Diagnosekennzahlen</small><b>Warum?</b><p>Ursachenwerte, die eine Abweichung erklären.</p></div>
+      </div>
+
+      <div class="sec-h"><small>Ebene 1</small><h2>Top-Kennzahlen</h2></div>
+      <div class="tiles" id="kpiL1"></div>
+
+      <div class="sec-h"><small>Ebene 2</small><h2>Auslastung der Förder- und Lagersysteme</h2></div>
+      <article class="card">
+        <div class="scroll">
+          <table style="min-width:860px">
+            <thead><tr><th>Bereich</th><th>Auslastung jetzt</th><th class="n">Ist / Nenn</th><th class="n" id="thF">Früh Ø</th><th class="n" id="thS">Spät Ø</th><th class="n">Verfügbarkeit 60 min</th><th class="n">Wartezeit</th><th>Status</th></tr></thead>
+            <tbody id="areaBody"></tbody>
+          </table>
+        </div>
+        <p class="hint" id="areaHint"></p>
+      </article>
+      <article class="card">
+        <div class="card-h">
+          <h3>Auslastung je Bereich: Früh- gegen Spätschicht (Schichtmittel in %)</h3>
+          <div class="legend"><span><i class="key" style="background:var(--accent)"></i><span id="legF">Frühschicht</span></span><span><i class="key" style="background:var(--series-2)"></i><span id="legS">Spätschicht</span></span></div>
+        </div>
+        <div class="scroll"><div class="bars" id="shiftBars" style="height:230px;min-width:760px"></div></div>
+      </article>
+
+      <div class="sec-h"><small>Ebene 3</small><h2>Diagnosekennzahlen</h2></div>
+      <div class="tiles" id="kpiL3"></div>
+    </section>
+
+    <!-- ───────── Steckbriefe ───────── -->
+    <section class="view" id="tab-steckbriefe">
+      <div class="card-h">
+        <p class="hint">Jede Kennzahl hat einen Steckbrief: was sie misst, wie sie berechnet wird, woher die Daten kommen, wer verantwortlich ist und was bei einer Überschreitung geschieht.</p>
+        <div class="chips" id="chips" role="group" aria-label="Nach Ebene filtern">
+          <button type="button" data-l="0" aria-pressed="true">Alle</button>
+          <button type="button" data-l="1" aria-pressed="false">Ebene 1</button>
+          <button type="button" data-l="2" aria-pressed="false">Ebene 2</button>
+          <button type="button" data-l="3" aria-pressed="false">Ebene 3</button>
+        </div>
+      </div>
+      <div class="sheets" id="sheets"></div>
+    </section>
+
+    <!-- ───────── Schichtbericht ───────── -->
+    <section class="view" id="tab-schichtbericht">
+      <div class="rep-ctl noprint">
+        <label for="repShift" class="cap">Schicht</label>
+        <select id="repShift"><option value="F">Frühschicht</option><option value="S">Spätschicht</option></select>
+        <button class="btn" id="repRefresh" type="button">Bericht aktualisieren</button>
+        <button class="btn" id="repCopy" type="button">Zusammenfassung kopieren</button>
+        <button class="btn primary" id="repPrint" type="button" hidden>Drucken oder als PDF speichern</button>
+        <span class="cap" id="repMsg" role="status"></span>
+      </div>
+      <article class="card report" id="report"></article>
+    </section>
+
+    <!-- ───────── Datenschnittstelle ───────── -->
+    <section class="view" id="tab-schnittstelle">
+      <article class="card">
+        <div class="card-h">
+          <div><h2>Datenquelle</h2><p class="hint" id="srcTxt"></p></div>
+          <button class="btn" id="apiReset" type="button">Externe Daten verwerfen</button>
+        </div>
+      </article>
+      <div class="two even">
+        <article class="card">
+          <h2>Nachricht einspielen</h2>
+          <p class="hint">JSON-Nachricht einfügen oder als Datei laden. Die Nachricht wird geprüft und nur übernommen, wenn sie vollständig gültig ist.</p>
+          <div class="chips" id="apiEx" role="group" aria-label="Beispielnachricht einsetzen">
+            <button type="button" data-ex="m">Beispiel Messwerte</button>
+            <button type="button" data-ex="i">Beispiel Störung</button>
+            <button type="button" data-ex="c">Beispiel Stammdaten</button>
+          </div>
+          <label for="apiText" class="cap">Nachricht (JSON)</label>
+          <textarea id="apiText" spellcheck="false"></textarea>
+          <div class="rep-ctl">
+            <button class="btn primary" id="apiSend" type="button">Einspielen</button>
+            <label for="apiFile" class="cap">oder JSON-Datei laden</label>
+            <input type="file" id="apiFile" accept=".json,application/json">
+          </div>
+          <p class="msg" id="apiMsg" role="status">Noch keine Nachricht eingespielt.</p>
+          <div id="pollBox" hidden>
+            <h3>Abruf per URL</h3>
+            <p class="hint">Die Anwendung ruft die Adresse alle 5 Sekunden ab und spielt die Antwort ein. Der Server muss Anfragen von dieser Seite erlauben (CORS).</p>
+            <div class="rep-ctl"><input type="url" id="pollUrl" placeholder="https://beispiel.de/api/v1/messages" aria-label="Adresse für den Abruf"><button class="btn" id="pollBtn" type="button">Abruf starten</button></div>
+          </div>
+          <p class="hint" id="pollNote" hidden>Der regelmäßige Abruf per URL steht bereit, wenn die Anwendung als eigene Seite läuft (als Datei oder auf eigenem Webspace).</p>
+          <h3>Protokoll</h3>
+          <div class="scroll"><table><thead><tr><th>Zeit</th><th>Weg</th><th>Ergebnis</th></tr></thead><tbody id="apiLog"></tbody></table></div>
+        </article>
+        <article class="card">
+          <h2>Schnittstellenvertrag</h2>
+          <p class="hint">Drei Nachrichten gehen hinein, eine Abfrage liefert den Zustand zurück. Lagerverwaltungssystem, Materialflussrechner und Anlagensteuerung senden dasselbe Format.</p>
+          <div class="scroll"><table style="min-width:520px">
+            <thead><tr><th>Endpunkt</th><th>Inhalt</th><th>Felder</th></tr></thead>
+            <tbody>
+              <tr><td class="nw"><code>POST /api/v1/measurements</code></td><td>Messwerte je Bereich und Systemwerte<br><span class="cap">type: "measurements"</span></td><td>areas[]: id, throughput, waitSeconds, available<br>system: backlogOrders, cutoffForecastPercent, storageFillPercent, recirculationPercent, picksPerStationHour, leadTimeMinutes</td></tr>
+              <tr><td class="nw"><code>POST /api/v1/incidents</code></td><td>Störung anlegen oder aktualisieren<br><span class="cap">type: "incident"</span></td><td>id, area, priority (hoch, mittel, niedrig), status (offen, in Bearbeitung, behoben), text, owner, start, end</td></tr>
+              <tr><td class="nw"><code>PUT /api/v1/config</code></td><td>Nennleistungen und Schwellwerte<br><span class="cap">type: "config"</span></td><td>areas[]: id, nominal<br>thresholds: utilizationWarn, utilizationAlarm</td></tr>
+              <tr><td class="nw"><code>GET /api/v1/snapshot</code></td><td>Aktueller Zustand der Anlage</td><td>areas[], kpis[], incidents[] (siehe unten)</td></tr>
+            </tbody>
+          </table></div>
+          <h3>Bereichskennungen</h3>
+          <div class="scroll"><table><thead><tr><th>id</th><th>Bereich</th><th class="n">Nennleistung</th><th>Quelle</th></tr></thead><tbody id="apiAreas"></tbody></table></div>
+          <p class="hint">Transport in dieser Anwendung: Nachrichten kommen per Einfügen, per Datei oder per Skript über <code>LeitstandAPI.ingest()</code> an. Für den Dauerbetrieb stellt ein Server dieselben Endpunkte per HTTP bereit; das Nachrichtenformat bleibt gleich. Mehrere Nachrichten lassen sich als Liste senden.</p>
+        </article>
+      </div>
+      <article class="card">
+        <div class="card-h">
+          <div><h2>Aktueller Zustand</h2><p class="hint">Antwort auf <code>GET /api/v1/snapshot</code>. Im Skript: <code>LeitstandAPI.snapshot()</code>.</p></div>
+          <div class="rep-ctl"><span class="cap" id="snapMsg" role="status"></span><button class="btn" id="snapCopy" type="button">JSON kopieren</button></div>
+        </div>
+        <pre class="json" id="snap" tabindex="0"></pre>
+      </article>
+    </section>
+  </main>
+
+  <p class="foot" id="foot"></p>
+</div>
+<div id="tip"></div>
+
+<script>
+(() => {
+'use strict';
+/* ───────── Hilfen ───────── */
+const $ = s => document.querySelector(s);
+const rng = (seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; })(Date.now() | 0);
+/* Fester Zufallswert je 5-Minuten-Wert und Kanal, damit der Verlauf bei jedem Öffnen gleich aussieht */
+const hrand = (a, b) => { let t = (Math.imul(a | 0, 0x9E3779B1) ^ Math.imul((b | 0) + 0x7F4A7C15, 0x85EBCA6B)) >>> 0; t ^= t >>> 15; t = Math.imul(t, 0x2C1B3C6D); t ^= t >>> 12; t = Math.imul(t, 0x297A2D39); t ^= t >>> 15; return (t >>> 0) / 4294967296; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const mod = (a, n) => ((a % n) + n) % n;
+const bump = (h, c, w) => Math.exp(-(((h - c) / w) ** 2));
+const nf = (v, d = 0) => v.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
+const p2 = n => String(Math.floor(n)).padStart(2, '0');
+const hhmm = m => p2(mod(m, 1440) / 60) + ':' + p2(mod(m, 60));
+const mean = a => a.reduce((s, v) => s + v, 0) / (a.length || 1);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const cap1 = s => s[0].toUpperCase() + s.slice(1);
+const ICON = [
+  '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" class="lvl0"/></svg>',
+  '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11.5 11H.5Z" class="lvl1"/></svg>',
+  '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" class="lvl2"/></svg>'];
+const pill = (lvl, label) => `<span class="pill s${lvl}">${ICON[lvl]}${esc(label)}</span>`;
+
+/* ───────── Zeit: echte Uhrzeit, Minuten ab heute 00:00 Uhr (gestern ist negativ) ───────── */
+const D0 = new Date();
+const MID = new Date(D0.getFullYear(), D0.getMonth(), D0.getDate()).getTime();
+const DAYNO = Math.round((MID - new Date(D0.getFullYear(), 0, 1).getTime()) / 864e5);
+const nowSec = () => (Date.now() - MID) / 1000;
+const nowMin = () => nowSec() / 60;
+const NOW0 = nowMin(), B0 = Math.floor(NOW0 / 5) * 5, TICK = 2, NB = 312;
+const hod = m => mod(m, 1440) / 60;
+const iso = sec => new Date(MID + sec * 1000).toISOString();
+const dayTime = sec => (sec < 0 ? 'gestern ' : '') + hhmm(sec / 60);
+const SHIFTS = {F: {name: 'Früh', long: 'Frühschicht', st: 360}, S: {name: 'Spät', long: 'Spätschicht', st: 840}};
+function shiftRange(sh) {
+  const now = nowMin(), st = SHIFTS[sh].st, off = now >= st ? 0 : -1440;
+  return {from: st + off, end: st + 480 + off, to: Math.min(st + 480 + off, now), running: off === 0 && now < st + 480, day: off === 0 ? 'heute' : 'gestern'};
+}
+const shName = (sh, long) => (long ? SHIFTS[sh].long : SHIFTS[sh].name) + (shiftRange(sh).day === 'gestern' ? ' (gestern)' : '');
+function shiftNow() { const h = hod(nowMin()); return h >= 6 && h < 14 ? 'Früh 06:00–14:00' : h >= 14 && h < 22 ? 'Spät 14:00–22:00' : 'Nacht 22:00–06:00'; }
+/* Tagesgang: voller Betrieb 06 bis 22 Uhr, nachts reduzierter Betrieb (Nachschub, Wartung) */
+const dayF = h => 0.3 + 0.7 * Math.min(clamp((h - 5.75) / 0.5, 0, 1), clamp((22.25 - h) / 0.5, 0, 1));
+
+/* ───────── Anlagenmodell (Annahmen, über die Datenschnittstelle änderbar) ───────── */
+const AREAS = [
+  {id: 'WE', name: 'Wareneingang', desc: 'Entladung, Vereinnahmung und Umpacken in Behälter', unit: 'Behälter/h', us: 'Beh./h', nominal: 1800,
+   p: h => 0.45 + 0.35 * bump(h, 8.5, 2) + 0.10 * bump(h, 15, 1.5),
+   fault: 'Teleskopförderer Tor 3: Antrieb ausgefallen', owner: 'Instandhaltung (intern)',
+   fq: 'Ist-Behälter je Stunde / Nennleistung', src: 'Lagerverwaltungssystem, Scanpunkte Wareneingang',
+   action: 'Entladung auf freie Tore verteilen, Anlieferzeitfenster mit den Spediteuren glätten.'},
+  {id: 'RET', name: 'Retouren', desc: 'Retourenprüfung und Wiedereinlagerung', unit: 'Teile/h', us: 'Teile/h', nominal: 2200,
+   p: h => 0.50 + 0.25 * bump(h, 11, 2.5),
+   fault: 'Retouren-Aufgabeplatz: Fördersegment blockiert', owner: 'Instandhaltung (intern)',
+   fq: 'Ist-Teile je Stunde / Nennleistung', src: 'Lagerverwaltungssystem, Scanpunkte Retoure',
+   action: 'Personal zwischen Retoure und Wareneingang verschieben, Retourenbestand nach Alter priorisieren.'},
+  {id: 'AKL', name: 'Shuttle-Lager', desc: 'Automatisches Kleinteilelager, 180.000 Behälterstellplätze', unit: 'Doppelspiele/h', us: 'DS/h', nominal: 2600,
+   p: h => 0.55 + 0.20 * bump(h, 9, 2) + 0.25 * bump(h, 16.5, 2.5),
+   fault: 'Shuttle-Lager: Verbindung zum Materialflussrechner unterbrochen', owner: 'Servicepartner Anlagenhersteller (extern)',
+   fq: 'Ist-Doppelspiele je Stunde / maximale Doppelspiele je Stunde', src: 'Materialflussrechner, Shuttle-Steuerung',
+   action: 'Ein- und Auslagerung entzerren, Auslagerung für fällige Aufträge priorisieren, gesperrte Gassen prüfen.'},
+  {id: 'FT', name: 'Fördertechnik', long: 'Behälterfördertechnik', desc: 'Behälterfördertechnik zwischen Lager und Kommissionierung', unit: 'Behälter/h', us: 'Beh./h', nominal: 4800,
+   p: h => 0.50 + 0.15 * bump(h, 9, 2) + 0.28 * bump(h, 16.8, 2.5),
+   fault: 'Behälterfördertechnik: Not-Halt im Hauptloop, Stau an Weiche W12', owner: 'Servicepartner Anlagenhersteller (extern)',
+   fq: 'Ist-Durchsatz / Nenndurchsatz', src: 'Materialflussrechner, Anlagensteuerung (SPS)',
+   action: 'Auftragsfreigabe drosseln, Leerbehälterumlauf reduzieren, Staustrecken freifahren.'},
+  {id: 'KOM', name: 'Kommissionierung', desc: 'Ware-zur-Person, 24 Kommissionierplätze', unit: 'Picks/h', us: 'Picks/h', nominal: 7200,
+   p: h => 0.50 + 0.10 * bump(h, 10, 2) + 0.36 * bump(h, 16.5, 2.6),
+   fault: 'Kommissionierung: Platzsteuerung ohne Verbindung, alle Plätze gestoppt', owner: 'IT-Service (intern)',
+   fq: 'Ist-Picks je Stunde / Nennleistung der 24 Plätze', src: 'Lagerverwaltungssystem, Platzsteuerung',
+   action: 'Weitere Plätze öffnen und besetzen, Auftragsmix anpassen, Behälterzufuhr prüfen.'},
+  {id: 'SORT', name: 'Taschensorter', desc: 'Sortierung und Auftragszusammenführung', unit: 'Teile/h', us: 'Teile/h', nominal: 9000,
+   p: h => 0.52 + 0.10 * bump(h, 10.5, 2) + 0.40 * bump(h, 17.2, 2.4),
+   fault: 'Taschensorter: Antrieb Loop 1 überlastet, Sorter gestoppt', owner: 'Servicepartner Anlagenhersteller (extern)',
+   fq: 'Ist-Teile je Stunde / Nennleistung', src: 'Sortersteuerung, Materialflussrechner',
+   action: 'Einschleusung drosseln, Zielstellen in der Packerei freimachen, Wellen nach Cut-off priorisieren.'},
+  {id: 'PACK', name: 'Packerei', desc: '40 Packplätze mit Etikettierung', unit: 'Pakete/h', us: 'Pak./h', nominal: 3600,
+   p: h => 0.48 + 0.08 * bump(h, 11, 2) + 0.34 * bump(h, 17.5, 2.4),
+   fault: 'Packerei: Etikettendruck-System ausgefallen', owner: 'IT-Service (intern)',
+   fq: 'Ist-Pakete je Stunde / Nennleistung', src: 'Lagerverwaltungssystem, Scanpunkte Packplatz',
+   action: 'Weitere Packplätze besetzen, Mehrteiler bündeln, Springer aus anderen Bereichen einsetzen.'},
+  {id: 'WA', name: 'Warenausgang', desc: 'Versandsortierung und Verladung', unit: 'Pakete/h', us: 'Pak./h', nominal: 4000,
+   p: h => 0.35 + 0.10 * bump(h, 12, 2) + 0.42 * bump(h, 18.3, 2.2),
+   fault: 'Warenausgang: Abwurf am Versandsorter blockiert', owner: 'Instandhaltung (intern)',
+   fq: 'Ist-Pakete je Stunde / Nennleistung', src: 'Lagerverwaltungssystem, Versandsorter',
+   action: 'Zusätzliche Verladetore öffnen, Abholzeiten mit Paketdienstleistern abstimmen.'}
+];
+AREAS.forEach(a => { a.nominal0 = a.nominal; });
+const A = Object.fromEntries(AREAS.map(a => [a.id, a]));
+const prof = (a, h) => a.p(h) * dayF(h) * (a.id === 'KOM' ? 0.96 : 1);
+const CHAIN = ['AKL', 'FT', 'KOM', 'SORT', 'PACK', 'WA'], FEED = ['WE', 'RET'];
+const EDGES = [['WE', 'AKL'], ['RET', 'AKL'], ['AKL', 'FT'], ['FT', 'KOM'], ['KOM', 'SORT'], ['SORT', 'PACK'], ['PACK', 'WA']];
+const NEXT = {WE: 'AKL', RET: 'AKL', AKL: 'FT', FT: 'KOM', KOM: 'SORT', SORT: 'PACK', PACK: 'WA', WA: null};
+
+/* Wirkung einer Störung in Bereich fa auf Bereich a. Das Lager entkoppelt Inbound und Outbound. */
+function impactOf(fa, a) {
+  if (fa === a) return {type: 'self', dist: 0};
+  if (FEED.includes(fa)) return a === 'AKL' ? {type: 'mild', dist: 1} : null;
+  const i = CHAIN.indexOf(fa), j = CHAIN.indexOf(a);
+  if (j < 0) return fa === 'AKL' ? {type: 'block', dist: 1} : null;
+  return j > i ? {type: 'starve', dist: j - i} : {type: 'block', dist: i - j};
+}
+
+/* ───────── Störungen der letzten Stunden (vom Simulator erzeugt) ───────── */
+const IH = 'Instandhaltung (intern)', SP = 'Servicepartner Anlagenhersteller (extern)', IT = 'IT-Service (intern)';
+const SCHED = [
+  [{t: 462, d: 19, area: 'WE', prio: 'mittel', depth: 0.55, owner: IH, text: 'Depalettierer: Lichtschranke verschmutzt, Taktung reduziert'},
+   {t: 624, d: 38, area: 'SORT', prio: 'hoch', depth: 0, owner: SP, text: 'Taschensorter: Antriebsstrang Loop 2 ausgefallen'},
+   {t: 916, d: 12, area: 'AKL', prio: 'mittel', depth: 0.7, owner: IH, text: 'Shuttle-Lager Gasse 7: Lift-Störung, Gasse gesperrt'},
+   {t: 1181, d: 11, area: 'RET', prio: 'mittel', depth: 0.6, owner: IH, text: 'Retouren: Fördersegment R4 blockiert'}],
+  [{t: 530, d: 14, area: 'FT', prio: 'mittel', depth: 0.6, owner: SP, text: 'Behälterfördertechnik: Gurtförderer G31 läuft schief, Geschwindigkeit reduziert'},
+   {t: 757, d: 21, area: 'PACK', prio: 'hoch', depth: 0, owner: IT, text: 'Packerei: Etikettendruck-Server neu gestartet, Packplätze gestoppt'},
+   {t: 1102, d: 11, area: 'WA', prio: 'mittel', depth: 0.65, owner: IH, text: 'Warenausgang: Teleskopband Tor 12 defekt, Verladung umgeleitet'},
+   {t: 1210, d: 9, area: 'KOM', prio: 'mittel', depth: 0.8, owner: IT, text: 'Kommissionierung: Platzgruppe C ohne Behälterzufuhr'}]
+];
+let incNo = 4100 + DAYNO * 7;
+const INC = [];
+for (const off of [-1, 0]) for (const x of SCHED[mod(DAYNO + off, 2)]) {
+  const s = (off * 1440 + x.t) * 60, e = s + x.d * 60;
+  if (e <= NOW0 * 60 - 120) INC.push({id: 'INC-' + (incNo++), s, e, area: x.area, prio: x.prio, depth: x.depth, status: 'behoben', owner: x.owner, text: x.text});
+}
+INC.push({id: 'INC-' + (incNo++), s: Math.floor(NOW0 - 28) * 60, e: null, area: 'KOM', prio: 'niedrig', depth: 0.96, status: 'in Bearbeitung', owner: IT, text: 'Kommissionierplatz 14: Handscanner ohne Funktion, Platz gesperrt'});
+const PAST = INC.slice();
+/* Störungsstatistik rollierend 30 Tage */
+const N30 = {WE: 9, RET: 5, AKL: 11, FT: 14, KOM: 8, SORT: 12, PACK: 6, WA: 4};
+const MTTR = {WE: 14, RET: 9, AKL: 16, FT: 12, KOM: 8, SORT: 24, PACK: 7, WA: 10};
+const OPH = 416; /* Betriebsstunden je Bereich in 30 Tagen: 26 Tage mal 16 h */
+function reliab(n, r) {
+  const N = AREAS.reduce((s, a) => s + n[a.id], 0);
+  return {mtbf: OPH * AREAS.length / N, mttr: AREAS.reduce((s, a) => s + n[a.id] * r[a.id], 0) / N};
+}
+
+/* ───────── Kennzahlen ───────── */
+const KPIS = [
+  {id: 'engpass', lvl: 1, name: 'Systemauslastung (Engpass)', unit: '%', d: 1, dir: 'hi', warn: 85, alarm: 95, tgt: '70–85 %', agg: 'mean', min: 0, max: 100,
+   def: 'Auslastung des am höchsten ausgelasteten Bereichs. Er begrenzt den Durchsatz der gesamten Kette.',
+   formula: 'max( Ist-Durchsatz / Nenndurchsatz ) über alle Bereiche', src: 'Materialflussrechner, Anlagensteuerung (SPS)', freq: 'alle 5 Sekunden, Trend in 5-Minuten-Werten',
+   owner: 'Leitstand (Schichtkoordination)', action: 'Auftragsfreigabe drosseln oder umpriorisieren, Personal an den Engpass verlagern, Wellenplanung anpassen.'},
+  {id: 'verf', lvl: 1, name: 'Technische Verfügbarkeit', unit: '%', d: 1, dir: 'lo', warn: 97.5, alarm: 96, tgt: '≥ 98 %', agg: 'mean',
+   def: 'Anteil der Betriebszeit, in der die Bereiche störungsfrei verfügbar waren. Mittel über alle Bereiche, rollierend über 60 Minuten. Angelehnt an VDI 3581.',
+   formula: '( Betriebszeit − Störzeit ) / Betriebszeit', src: 'Anlagensteuerung (SPS), Störungsprotokoll', freq: 'laufend, Auswertung in 5-Minuten-Werten',
+   owner: 'Betriebstechnik und Instandhaltung', action: 'Störungsursache mit der Instandhaltung analysieren, Servicepartner eskalieren, vorbeugende Wartung prüfen.'},
+  {id: 'rueck', lvl: 1, name: 'Auftragsrückstand', unit: 'Aufträge', d: 0, dir: 'hi', warn: 2500, alarm: 3200, tgt: '≤ 2.000', agg: 'last', floor: 0,
+   def: 'Freigegebene Kundenaufträge, die noch nicht versandbereit sind.',
+   formula: 'freigegebene Aufträge − versandbereite Aufträge', src: 'Lagerverwaltungssystem', freq: 'jede Minute',
+   owner: 'Bereichsleitung Outbound', action: 'Kapazität nachsteuern (Plätze öffnen, Schicht verlängern), Aufträge nach Cut-off priorisieren, Kundenservice informieren.'},
+  {id: 'cutoff', lvl: 1, name: 'Cut-off-Erreichung (Prognose)', unit: '%', d: 1, dir: 'lo', warn: 97, alarm: 95, tgt: '≥ 98 %', agg: 'mean',
+   def: 'Anteil der zum nächsten Cut-off fälligen Aufträge, die voraussichtlich rechtzeitig versandbereit sind.',
+   formula: 'rechtzeitig versandbereite Aufträge / fällige Aufträge', src: 'Lagerverwaltungssystem, Transportplanung', freq: 'alle 5 Minuten',
+   owner: 'Leitstand (Schichtkoordination)', action: 'Fällige Aufträge vorziehen, spätere Abholung mit dem Dienstleister klären, Stakeholder proaktiv informieren.'},
+  ...AREAS.map(a => ({id: 'u_' + a.id, lvl: 2, area: a.id, name: 'Auslastung ' + (a.long || a.name), unit: '%', d: 1, dir: 'hi', warn: 85, alarm: 95, tgt: '70–85 %', agg: 'mean', min: 0, max: 100,
+   def: `Auslastung des Bereichs ${a.long || a.name} (${a.desc}).`, get formula() { return `${a.fq} (${nf(a.nominal)} ${a.unit})`; }, src: a.src, freq: 'alle 5 Sekunden, Trend in 5-Minuten-Werten',
+   owner: 'Leitstand mit Bereichsleitung', action: a.action})),
+  {id: 'fill', lvl: 3, name: 'Lagerfüllgrad', unit: '%', d: 1, dir: 'hi', warn: 92, alarm: 96, tgt: '80–90 %', agg: 'mean',
+   def: 'Anteil der belegten Behälterstellplätze im Shuttle-Lager.',
+   formula: 'belegte Stellplätze / verfügbare Stellplätze', src: 'Lagerverwaltungssystem', freq: 'alle 15 Minuten',
+   owner: 'Bestandsmanagement', action: 'Einlagerung steuern, Verdichtung oder Umlagerung anstoßen, Wareneingangsavis glätten.'},
+  {id: 'recirc', lvl: 3, name: 'Rezirkulationsquote Sorter', unit: '%', d: 1, dir: 'hi', warn: 6, alarm: 9, tgt: '≤ 4 %', agg: 'mean', floor: 0,
+   def: 'Anteil der Teile, die eine weitere Runde im Sorter drehen, weil ihre Zielstelle belegt ist.',
+   formula: 'rezirkulierte Teile / eingeschleuste Teile', src: 'Sortersteuerung', freq: 'alle 5 Minuten',
+   owner: 'Bereichsleitung Outbound', action: 'Zielstellen in der Packerei freimachen, Einschleusung drosseln, Batchgröße prüfen.'},
+  {id: 'picks', lvl: 3, name: 'Pickleistung je besetztem Platz', unit: 'Picks/h', d: 0, dir: 'lo', warn: 260, alarm: 230, tgt: '≥ 280', agg: 'mean', floor: 0,
+   def: 'Kommissionierte Positionen je Stunde und besetztem Ware-zur-Person-Platz.',
+   formula: 'Picks je Stunde / besetzte Plätze', src: 'Lagerverwaltungssystem, Platzsteuerung', freq: 'alle 5 Minuten',
+   owner: 'Bereichsleitung Kommissionierung', action: 'Behälterzufuhr prüfen (Wartezeit am Platz), Plätze bündeln, Einarbeitung und Ergonomie prüfen.'},
+  {id: 'wait', lvl: 3, name: 'Stau- und Wartezeit an Übergaben', unit: 's', d: 0, dir: 'hi', warn: 60, alarm: 120, tgt: '≤ 45 s', agg: 'mean', floor: 0,
+   def: 'Mittlere Wartezeit vor der Übergabe an den Folgebereich. Angezeigt wird der höchste Wert aller Übergabepunkte.',
+   formula: 'Summe Wartezeit / Anzahl Übergaben, je Übergabepunkt', src: 'Materialflussrechner, Staumelder der Fördertechnik', freq: 'alle 5 Sekunden',
+   owner: 'Leitstand (Schichtkoordination)', action: 'Folgebereich entlasten, Zufluss drosseln, Pufferstrecken freifahren.'},
+  {id: 'mtbf', lvl: 3, name: 'MTBF (30 Tage)', unit: 'h', d: 1, dir: 'lo', warn: 35, alarm: 25, tgt: '≥ 40 h', agg: 'last',
+   def: 'Mittlere Betriebszeit zwischen zwei Störungen, je Bereich gemittelt, rollierend über 30 Tage.',
+   formula: 'Betriebszeit / Anzahl Störungen', src: 'Störungsprotokoll, Instandhaltungssystem', freq: 'nach jeder Störung, Auswertung täglich',
+   owner: 'Betriebstechnik und Instandhaltung', action: 'Schwerpunktanalyse der häufigsten Störungen, Wartungsintervalle anpassen.'},
+  {id: 'mttr', lvl: 3, name: 'MTTR (30 Tage)', unit: 'min', d: 1, dir: 'hi', warn: 20, alarm: 30, tgt: '≤ 15 min', agg: 'last', floor: 0,
+   def: 'Mittlere Zeit von Störungsbeginn bis Wiederanlauf, rollierend über 30 Tage.',
+   formula: 'Summe Stördauer / Anzahl Störungen', src: 'Störungsprotokoll, Instandhaltungssystem', freq: 'nach jeder Störung, Auswertung täglich',
+   owner: 'Betriebstechnik und Instandhaltung', action: 'Reaktionszeit und Ersatzteilverfügbarkeit prüfen, Eskalationskette mit dem Servicepartner schärfen.'},
+  {id: 'dlz', lvl: 3, name: 'Auftragsdurchlaufzeit', unit: 'min', d: 0, dir: 'hi', warn: 180, alarm: 240, tgt: '≤ 150 min', agg: 'mean', floor: 0,
+   def: 'Zeit von der Auftragsfreigabe bis zur Versandbereitschaft, Median der letzten 60 Minuten.',
+   formula: 'Zeitpunkt versandbereit − Zeitpunkt Freigabe', src: 'Lagerverwaltungssystem', freq: 'alle 5 Minuten',
+   owner: 'Prozessmanagement Intralogistik', action: 'Engpass in der Kette bestimmen, Auftragsreihenfolge anpassen, Durchlaufzeit je Auftragsart auswerten.'}
+];
+const K = Object.fromEntries(KPIS.map(k => [k.id, k]));
+const UK = KPIS.filter(k => k.id === 'engpass' || k.lvl === 2);
+const uWarn = () => K.engpass.warn, uAlarm = () => K.engpass.alarm;
+const kStatus = (k, v) => k.dir === 'hi' ? (v >= k.alarm ? 2 : v >= k.warn ? 1 : 0) : (v <= k.alarm ? 2 : v <= k.warn ? 1 : 0);
+const LVLTXT = ['Normal', 'Warnung', 'Alarm'];
+const kFmt = (k, v) => nf(v, k.d) + ' ' + k.unit;
+const thrTxt = k => {
+  const w = nf(k.warn, k.warn % 1 ? 1 : 0), a = nf(k.alarm, k.alarm % 1 ? 1 : 0), u = k.unit === 'Aufträge' || k.unit === 'Picks/h' ? '' : ' ' + k.unit;
+  return k.dir === 'hi' ? [`ab ${w}${u}`, `ab ${a}${u}`] : [`unter ${w}${u}`, `unter ${a}${u}`];
+};
+
+/* ───────── Verlauf der letzten 26 Stunden in 5-Minuten-Werten ───────── */
+const hist = Object.fromEntries(KPIS.map(k => [k.id, []]));
+const availH = Object.fromEntries(AREAS.map(a => [a.id, []]));
+const waitH = Object.fromEntries(AREAS.map(a => [a.id, []]));
+const T = [];
+const backlogBase = h => 900 + 1300 * bump(h, 15.5, 4);
+const fillBase = h => 86.4 + 1.8 * bump(h, 11, 3) - 1.2 * bump(h, 17.5, 3);
+
+function pastFactor(m, id) {
+  let f = 1, block = 0, cu = 0, self = false;
+  for (const inc of PAST) {
+    const s = inc.s / 60, e = inc.e == null ? Infinity : inc.e / 60;
+    if (m >= s && m < e) {
+      if (inc.prio === 'hoch') {
+        const im = impactOf(inc.area, id);
+        if (im) {
+          const ff = im.type === 'self' ? 0.04 : im.type === 'mild' ? 0.85 : (id === 'AKL' && im.type === 'block') ? 0.55 : im.dist === 1 ? 0.3 : im.dist === 2 ? 0.5 : 0.7;
+          f = Math.min(f, ff);
+          if (im.type === 'block') block = Math.max(block, 1 - ff);
+          if (im.type === 'self') self = true;
+        }
+      } else if (inc.area === id) f = Math.min(f, inc.depth);
+    } else if (inc.prio === 'hoch' && m >= e && m < e + 50 && impactOf(inc.area, id)) cu = Math.max(cu, 0.07 * (1 - (m - e) / 50));
+  }
+  return {f, block, cu, self};
+}
+(function buildHistory() {
+  const big = PAST.filter(i => i.prio === 'hoch' && CHAIN.includes(i.area));
+  for (let b = 0; b < NB; b++) {
+    const m = B0 - 5 * (NB - b), h = hod(m), bid = DAYNO * 288 + m / 5;
+    const r = ch => hrand(bid, ch);
+    T.push(m);
+    const u = {};
+    let wmax = 0;
+    AREAS.forEach((a, ai) => {
+      const pf = pastFactor(m + 2.5, a.id), p = a.p(h) * dayF(h);
+      u[a.id] = clamp((p + (r(ai * 4) - 0.5) * 0.05 * dayF(h)) * pf.f + pf.cu, 0, 0.99);
+      hist['u_' + a.id].push(u[a.id] * 100);
+      let av = 0.992 + r(ai * 4 + 1) * 0.008;
+      for (const inc of PAST) {
+        if (inc.area !== a.id || inc.prio === 'niedrig' || inc.e == null) continue;
+        const ov = Math.max(0, Math.min(m + 5, inc.e / 60) - Math.max(m, inc.s / 60)) / 5;
+        av -= ov * (1 - inc.depth);
+      }
+      availH[a.id].push(clamp(av, 0, 1));
+      const w = pf.self ? 0 : pf.block > 0 ? 60 + 240 * pf.block : 25 + 140 * Math.max(0, p - 0.75) + r(ai * 4 + 2) * 4;
+      waitH[a.id].push(w); if (NEXT[a.id]) wmax = Math.max(wmax, w);
+    });
+    let extra = 0;
+    for (const i of big) { const s = i.s / 60, e = i.e / 60, amp = 10 * (e - s); extra += m >= s && m < e ? amp * (m - s) / (e - s) : m >= e && m < e + 100 ? amp * (1 - (m - e) / 100) : 0; }
+    const rueck = backlogBase(h) + extra + (r(100) - 0.5) * 50;
+    hist.engpass.push(Math.max(...AREAS.map(a => u[a.id])) * 100);
+    hist.rueck.push(rueck);
+    hist.cutoff.push(clamp(99.4 - 0.003 * Math.max(0, rueck - 1500) - 0.0045 * extra + (r(101) - 0.5) * 0.2, 80, 99.9));
+    hist.fill.push(fillBase(h) + (r(102) - 0.5) * 0.1);
+    hist.recirc.push(3.2 + 6 * Math.max(0, u.SORT - 0.8) + (r(103) - 0.5) * 0.4);
+    const kf = pastFactor(m + 2.5, 'KOM').f;
+    hist.picks.push(300 * (0.955 + r(104) * 0.03) * (0.45 + 0.55 * Math.min(1, kf / 0.96)));
+    hist.wait.push(wmax);
+    hist.dlz.push(126 + 0.022 * (rueck - 1500) + 0.05 * extra + (r(105) - 0.5) * 6);
+    const n = {...N30}, sum = Object.fromEntries(AREAS.map(a => [a.id, N30[a.id] * MTTR[a.id]]));
+    for (const inc of PAST) if (inc.e != null && inc.e / 60 > m) { n[inc.area]--; sum[inc.area] -= (inc.e - inc.s) / 60; }
+    const rl = reliab(n, Object.fromEntries(AREAS.map(a => [a.id, sum[a.id] / n[a.id]])));
+    hist.mtbf.push(rl.mtbf); hist.mttr.push(rl.mttr);
+  }
+  for (let i = 0; i < T.length; i++) hist.verf.push(mean(AREAS.map(a => mean(availH[a.id].slice(Math.max(0, i - 11), i + 1)))) * 100);
+})();
+
+/* ───────── Externe Daten (über die Datenschnittstelle eingespielt) ───────── */
+const EXT = {areas: {}, sys: {}, count: 0, last: null, log: []};
+const SYSMAP = {backlogOrders: 'rueck', cutoffForecastPercent: 'cutoff', storageFillPercent: 'fill', recirculationPercent: 'recirc', picksPerStationHour: 'picks', leadTimeMinutes: 'dlz'};
+const extAreas = () => Object.keys(EXT.areas).length;
+const hasExt = () => extAreas() > 0 || Object.keys(EXT.sys).length > 0;
+const srcLabel = () => !hasExt() ? 'Simulator' : extAreas() === AREAS.length ? 'Externe Daten' : 'Simulator und externe Daten';
+
+/* ───────── Live-Zustand ───────── */
+const S = {a: {}, fault: null, extra: 0, cutPen: 0, fillDrift: 0, bn: 0, recirc: 3.5, nextBucket: B0 + 5, kn: 0};
+for (const a of AREAS) S.a[a.id] = {noise: 0, f: 1, catchUp: 0, util: 0, base: 0, thr: 0, wait: 25 + 140 * Math.max(0, prof(a, hod(NOW0)) - 0.75), availBase: 0.996, bucketDown: 0, imp: null, extDown: false};
+const L = {avail: {}};
+let selected = 'SORT', selTouched = false;
+const liveAvail = id => clamp(S.a[id].availBase - S.a[id].bucketDown / 300, 0, 1);
+
+function step(dt) {
+  const now = nowSec(), h = hod(now / 60), F = S.fault;
+  if (F && dt) F.ticks++;
+  for (const a of AREAS) {
+    const st = S.a[a.id];
+    st.noise = st.noise * 0.82 + (rng() - 0.5) * 0.022 * dayF(h);
+    const base = clamp(prof(a, h) + st.noise, 0.03, 0.97);
+    st.imp = F ? impactOf(F.area, a.id) : null;
+    if (F) {
+      const im = st.imp;
+      if (im) {
+        if (im.type === 'self') st.f = 0;
+        else if (F.ticks > (im.dist - 1) * 3) {
+          const tgt = im.type === 'mild' ? 0.85 : (im.type === 'block' && a.id === 'AKL') ? 0.5 : 0.08;
+          st.f += (tgt - st.f) * 0.3;
+        }
+      }
+    } else st.f += (1 - st.f) * 0.22;
+    st.catchUp *= 0.975;
+    st.base = base;
+    st.util = clamp(base * st.f + (st.f > 0.9 ? st.catchUp : 0), 0, 0.99);
+    st.thr = st.util * a.nominal;
+    let wt = 25 + 140 * Math.max(0, base - 0.75);
+    if (F && st.imp) wt = st.imp.type === 'block' ? 60 + 240 * (1 - st.f) : st.imp.type === 'self' ? 0 : st.imp.type === 'starve' ? 8 + 20 * st.f : wt;
+    st.wait += (wt - st.wait) * 0.3;
+    /* externe Messwerte haben Vorrang vor dem Simulator */
+    const x = EXT.areas[a.id];
+    st.extDown = false;
+    if (x) {
+      if (x.throughput != null) { st.thr = x.throughput; st.util = clamp(x.throughput / a.nominal, 0, 1.2); }
+      if (x.waitSeconds != null) st.wait = x.waitSeconds;
+      if (x.available === false) { st.extDown = true; if (!(F && F.area === a.id)) st.bucketDown += dt; }
+    }
+  }
+  if (F) {
+    const fs = S.a[F.area];
+    fs.bucketDown += dt;
+    F.lost += fs.base * A[F.area].nominal / 3600 * dt;
+    if (F.outbound) { S.extra += 0.85 * dayF(h) * dt; S.cutPen += 0.015 * dt; S.fillDrift += 0.002 * dt; }
+    else S.fillDrift -= 0.001 * dt;
+    if (F.ticks === 3 && F.inc.status === 'offen') { F.inc.status = 'in Bearbeitung'; F.inc.owner = A[F.area].owner; }
+  } else {
+    S.extra = Math.max(0, S.extra - 0.2 * dt);
+    S.cutPen = Math.max(0, S.cutPen - 0.005 * dt);
+  }
+  S.bn = S.bn * 0.9 + (rng() - 0.5) * 6;
+  S.kn = S.kn * 0.8 + (rng() - 0.5) * 0.012;
+
+  /* Live-Werte */
+  let mx = -1, mxId = null, wmx = -1, wId = null, down = F ? F.area : null;
+  for (const a of AREAS) {
+    const st = S.a[a.id];
+    L['u_' + a.id] = st.util * 100;
+    if (st.util > mx) { mx = st.util; mxId = a.id; }
+    if (st.wait > wmx && NEXT[a.id]) { wmx = st.wait; wId = a.id; }
+    if (st.extDown && !down) down = a.id;
+    L.avail[a.id] = mean(availH[a.id].slice(-11).concat(liveAvail(a.id))) * 100;
+  }
+  L.engpass = mx * 100; L.downArea = down; L.engpassArea = down || mxId;
+  L.verf = mean(AREAS.map(a => L.avail[a.id]));
+  L.rueck = backlogBase(h) + S.bn + S.extra;
+  L.cutoff = clamp(99.4 - 0.003 * Math.max(0, L.rueck - 1500) - S.cutPen, 80, 99.9);
+  L.fill = fillBase(h) + S.fillDrift;
+  const so = S.a.SORT, sortBlocked = F && so.imp && so.imp.type === 'block';
+  if (!(F && F.area === 'SORT')) S.recirc += (3.2 + 6 * Math.max(0, so.base - 0.8) + (sortBlocked ? 9 * (1 - so.f) : 0) - S.recirc) * 0.3;
+  L.recirc = Math.max(0, S.recirc + S.kn * 8);
+  const ko = S.a.KOM;
+  L.picks = 300 * (0.97 + S.kn) * (ko.f < 0.02 ? 0 : 0.45 + 0.55 * ko.f);
+  L.wait = wmx; L.waitArea = wId;
+  const r = reliab(N30, MTTR); L.mtbf = r.mtbf; L.mttr = r.mttr;
+  L.dlz = 126 + 0.022 * (L.rueck - 1500) + 10 * S.cutPen + S.kn * 120;
+  for (const [key, id] of Object.entries(SYSMAP)) if (EXT.sys[key] != null) L[id] = EXT.sys[key];
+
+  /* 5-Minuten-Wert abschließen */
+  while (now / 60 >= S.nextBucket) {
+    T.push(S.nextBucket - 5);
+    for (const k of KPIS) hist[k.id].push(L[k.id]);
+    for (const a of AREAS) {
+      const st = S.a[a.id];
+      availH[a.id].push(liveAvail(a.id));
+      waitH[a.id].push(st.wait);
+      st.bucketDown = 0; st.availBase = 0.992 + rng() * 0.008;
+    }
+    S.nextBucket += 5;
+  }
+}
+const series = id => ({vals: hist[id].slice(-96).concat(L[id]), times: T.slice(-96).concat(nowMin())});
+function shiftArr(arr, liveV, sh) {
+  const r = shiftRange(sh), out = [];
+  for (let i = 0; i < T.length; i++) if (T[i] >= r.from && T[i] < r.end) out.push(arr[i]);
+  if (r.running || !out.length) out.push(liveV);
+  return out;
+}
+function shiftVal(k, sh) {
+  const arr = shiftArr(hist[k.id], L[k.id], sh);
+  return k.agg === 'last' ? arr[arr.length - 1] : mean(arr);
+}
+function areaStatus(id) {
+  const st = S.a[id], F = S.fault, u = st.util * 100;
+  if (st.extDown) return {lvl: 2, label: 'Störung'};
+  if (!EXT.areas[id]) {
+    if (F && F.area === id) return {lvl: 2, label: 'Störung'};
+    if (F && st.imp) {
+      if (st.imp.type === 'block' && st.f < 0.7) return {lvl: st.wait >= 120 ? 2 : 1, label: 'Rückstau'};
+      if (st.imp.type === 'starve' && st.f < 0.7) return {lvl: 1, label: 'Materialmangel'};
+    }
+    if (!F && st.f < 0.85) return {lvl: 1, label: 'Wiederanlauf'};
+  }
+  if (u >= uAlarm()) return {lvl: 2, label: 'Überlast'};
+  if (u >= uWarn()) return {lvl: 1, label: 'Hohe Auslastung'};
+  return {lvl: 0, label: 'Normal'};
+}
+
+/* ───────── Störung auslösen / beheben (Testfall) ───────── */
+function startFault(area) {
+  const inc = {id: 'INC-' + (incNo++), s: nowSec(), e: null, area, prio: 'hoch', depth: 0, status: 'offen', owner: 'Leitstand (Erstbewertung)', text: A[area].fault, sim: true};
+  INC.push(inc);
+  S.fault = {area, ticks: 0, lost: 0, inc, outbound: CHAIN.includes(area), extra0: S.extra, cut0: L.cutoff};
+  if (!selTouched) selected = area;
+}
+function endFault() {
+  const F = S.fault; if (!F) return;
+  F.inc.e = nowSec(); F.inc.status = 'behoben';
+  const dur = (F.inc.e - F.inc.s) / 60, n = N30[F.area];
+  MTTR[F.area] = (MTTR[F.area] * n + dur) / (n + 1); N30[F.area] = n + 1;
+  for (const a of AREAS) if (impactOf(F.area, a.id)) S.a[a.id].catchUp = 0.07;
+  S.fault = null;
+}
+
+/* ───────── Datenschnittstelle: Nachrichten prüfen und übernehmen ───────── */
+const PRIOS = ['hoch', 'mittel', 'niedrig'], STATI = ['offen', 'in Bearbeitung', 'behoben'];
+const isNum = v => typeof v === 'number' && isFinite(v);
+function ingest(input, via) {
+  const errs = [], todo = [], done = [];
+  let data = input;
+  if (typeof input === 'string') {
+    if (!input.trim()) return finish(false, ['Die Nachricht ist leer.']);
+    try { data = JSON.parse(input); } catch (e) { return finish(false, ['Kein gültiges JSON: ' + e.message]); }
+  }
+  const msgs = Array.isArray(data) ? data : data && Array.isArray(data.messages) ? data.messages : [data];
+  const ids = AREAS.map(a => a.id).join(', ');
+  msgs.forEach((m, n) => {
+    const at = `Nachricht ${n + 1}`, bad = t => errs.push(`${at}: ${t}`);
+    if (!m || typeof m !== 'object') return bad('ist kein JSON-Objekt.');
+    if (m.type === 'measurements') {
+      const ar = m.areas || [], sys = m.system || {};
+      if (!Array.isArray(ar)) return bad('"areas" muss eine Liste sein.');
+      if (!ar.length && !Object.keys(sys).length) return bad('enthält weder "areas" noch "system".');
+      ar.forEach(x => {
+        if (!x || !A[x.id]) return bad(`Bereich "${x && x.id}" ist unbekannt. Erlaubt: ${ids}.`);
+        if (x.throughput == null && x.waitSeconds == null && x.available == null) return bad(`Bereich ${x.id} enthält keinen Messwert (throughput, waitSeconds oder available).`);
+        if (x.throughput != null && !(isNum(x.throughput) && x.throughput >= 0)) bad(`Bereich ${x.id}: "throughput" muss eine Zahl ab 0 sein.`);
+        if (x.waitSeconds != null && !(isNum(x.waitSeconds) && x.waitSeconds >= 0)) bad(`Bereich ${x.id}: "waitSeconds" muss eine Zahl ab 0 sein.`);
+        if (x.available != null && typeof x.available !== 'boolean') bad(`Bereich ${x.id}: "available" muss true oder false sein.`);
+      });
+      for (const key of Object.keys(sys)) {
+        if (!SYSMAP[key]) bad(`Systemwert "${key}" ist unbekannt. Erlaubt: ${Object.keys(SYSMAP).join(', ')}.`);
+        else if (!isNum(sys[key])) bad(`Systemwert "${key}" muss eine Zahl sein.`);
+      }
+      todo.push(() => {
+        ar.forEach(x => { EXT.areas[x.id] = Object.assign(EXT.areas[x.id] || {}, {throughput: x.throughput, waitSeconds: x.waitSeconds, available: x.available, at: nowSec()}); });
+        Object.assign(EXT.sys, sys);
+        done.push(`Messwerte übernommen: ${ar.length} ${ar.length === 1 ? 'Bereich' : 'Bereiche'}, ${Object.keys(sys).length} Systemwerte`);
+      });
+    } else if (m.type === 'incident') {
+      if (typeof m.id !== 'string' || !m.id) bad('"id" fehlt.');
+      if (!A[m.area]) bad(`Bereich "${m.area}" ist unbekannt. Erlaubt: ${ids}.`);
+      if (!PRIOS.includes(m.priority)) bad(`"priority" muss ${PRIOS.join(', ')} sein.`);
+      if (!STATI.includes(m.status)) bad(`"status" muss ${STATI.join(', ')} sein.`);
+      if (typeof m.text !== 'string' || !m.text) bad('"text" fehlt.');
+      const s = m.start == null ? null : Date.parse(m.start), e = m.end == null ? null : Date.parse(m.end);
+      if (m.start != null && isNaN(s)) bad('"start" ist kein gültiger Zeitstempel (ISO 8601).');
+      if (m.end != null && isNaN(e)) bad('"end" ist kein gültiger Zeitstempel (ISO 8601).');
+      todo.push(() => {
+        let inc = INC.find(i => i.ext && i.id === m.id);
+        if (!inc) { inc = {id: m.id, ext: true, depth: 1, s: nowSec(), e: null, owner: 'nicht zugewiesen'}; INC.push(inc); }
+        Object.assign(inc, {area: m.area, prio: m.priority, status: m.status, text: m.text});
+        if (m.owner) inc.owner = String(m.owner);
+        if (s != null) inc.s = (s - MID) / 1000;
+        inc.e = e != null ? (e - MID) / 1000 : m.status === 'behoben' ? (inc.e || nowSec()) : null;
+        done.push(`Störung ${m.id} übernommen (${m.status})`);
+      });
+    } else if (m.type === 'config') {
+      const ar = m.areas || [], th = m.thresholds || {};
+      if (!Array.isArray(ar)) return bad('"areas" muss eine Liste sein.');
+      ar.forEach(x => {
+        if (!x || !A[x.id]) return bad(`Bereich "${x && x.id}" ist unbekannt. Erlaubt: ${ids}.`);
+        if (!(isNum(x.nominal) && x.nominal > 0)) bad(`Bereich ${x.id}: "nominal" muss eine Zahl über 0 sein.`);
+      });
+      const w = th.utilizationWarn ?? uWarn(), al = th.utilizationAlarm ?? uAlarm();
+      if (!isNum(w) || !isNum(al) || w <= 0 || al > 150 || w >= al) bad('"thresholds": utilizationWarn muss kleiner als utilizationAlarm sein (in Prozent).');
+      if (!ar.length && !Object.keys(th).length) bad('enthält weder "areas" noch "thresholds".');
+      todo.push(() => {
+        ar.forEach(x => { A[x.id].nominal = x.nominal; });
+        UK.forEach(k => { k.warn = w; k.alarm = al; k.tgt = `${Math.max(0, w - 15)}–${w} %`; });
+        done.push(`Stammdaten übernommen: ${ar.length} Nennleistungen, Schwellwerte ${nf(w)} % und ${nf(al)} %`);
+      });
+    } else bad(`"type" muss measurements, incident oder config sein, nicht "${m.type}".`);
+  });
+  if (errs.length) return finish(false, errs);
+  todo.forEach(f => f());
+  EXT.count += msgs.length; EXT.last = nowSec();
+  return finish(true, done);
+  function finish(ok, lines) {
+    EXT.log.unshift({t: nowSec(), via: via || 'Skript', ok, text: lines.join(' · ')});
+    EXT.log.length = Math.min(EXT.log.length, 8);
+    if (ok) { step(0); renderSheets(); }
+    render();
+    return ok ? {ok, applied: lines} : {ok, errors: lines};
+  }
+}
+function resetExt() {
+  EXT.areas = {}; EXT.sys = {}; EXT.count = 0; EXT.last = null;
+  AREAS.forEach(a => { a.nominal = a.nominal0; });
+  UK.forEach(k => { k.warn = 85; k.alarm = 95; k.tgt = '70–85 %'; });
+  for (let i = INC.length - 1; i >= 0; i--) if (INC[i].ext) INC.splice(i, 1);
+  EXT.log.unshift({t: nowSec(), via: 'Bedienung', ok: true, text: 'Externe Daten verworfen, der Simulator liefert wieder alle Werte'});
+  step(0); renderSheets(); render();
+}
+function snapshot() {
+  const now = nowSec();
+  return {
+    timestamp: iso(now), source: hasExt() ? (extAreas() === AREAS.length ? 'extern' : 'gemischt') : 'simulator', shift: shiftNow(),
+    areas: AREAS.map(a => { const st = S.a[a.id], s = areaStatus(a.id); return {id: a.id, name: a.long || a.name, source: EXT.areas[a.id] ? 'extern' : 'simulator', throughput: Math.round(st.thr), nominal: a.nominal, unit: a.unit, utilizationPercent: +(st.util * 100).toFixed(1), availabilityPercent60min: +L.avail[a.id].toFixed(1), waitSeconds: NEXT[a.id] ? Math.round(st.wait) : null, status: s.label, statusLevel: s.lvl, bottleneck: L.engpassArea === a.id}; }),
+    kpis: KPIS.filter(k => k.lvl !== 2).map(k => ({id: k.id, name: k.name, value: +L[k.id].toFixed(k.d), unit: k.unit, target: k.tgt, warn: k.warn, alarm: k.alarm, statusLevel: kStatus(k, L[k.id])})),
+    incidents: INC.filter(i => !i.e || i.e > now - 86400).sort((x, y) => y.s - x.s).map(i => ({id: i.id, area: i.area, priority: i.prio, status: i.status, text: i.text, owner: i.owner, start: iso(i.s), end: i.e == null ? null : iso(i.e)}))
+  };
+}
+window.LeitstandAPI = {ingest: x => ingest(x, 'Skript'), snapshot, reset: resetExt};
+
+/* ───────── Diagramme ───────── */
+const CH = {};
+let HOVER = {id: null, idx: 0};
+const tip = $('#tip');
+function showTip(html, x, y) {
+  tip.innerHTML = html; tip.style.display = 'block';
+  const w = tip.offsetWidth;
+  tip.style.left = clamp(x + 14, 6, window.innerWidth - w - 6) + 'px';
+  tip.style.top = Math.max(6, y - 38) + 'px';
+}
+function hideTip() { tip.style.display = 'none'; }
+
+function drawLine(el) {
+  const c = CH[el.dataset.chart]; if (!c) return;
+  const W = el.clientWidth, H = el.clientHeight; if (W < 30) return;
+  const ax = !!c.axis, pl = ax ? 40 : 5, pr = ax ? 16 : 8, pt = ax ? 14 : 7, pb = ax ? 22 : 5;
+  const v = c.vals, n = v.length;
+  let lo = c.min, hi = c.max;
+  if (lo == null) {
+    const mn = Math.min(...v), mx = Math.max(...v), pad = Math.max((mx - mn) * 0.18, Math.abs(mx) * 0.004, 0.05);
+    lo = mn - pad; hi = mx + pad;
+    if (c.floor != null) lo = Math.max(lo, c.floor);
+  }
+  const X = i => pl + (W - pl - pr) * i / (n - 1), Y = val => pt + (H - pt - pb) * (1 - (clamp(val, lo, hi) - lo) / (hi - lo));
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(c.label)}">`;
+  if (ax) {
+    for (const g of [0, 25, 50, 75, 100]) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(g)}" y2="${Y(g)}" stroke="${g ? 'var(--line)' : 'var(--axis)'}"/><text x="${pl - 6}" y="${Y(g) + 4}" text-anchor="end" font-size="11" fill="var(--ink-2)">${g} %</text>`;
+    c.times.forEach((t, i) => {
+      if (i === n - 1) return;
+      const tm = mod(Math.round(t), 1440);
+      if (tm % 120 === 0) s += `<text x="${X(i)}" y="${H - 5}" text-anchor="middle" font-size="11" fill="var(--ink-2)">${hhmm(t)}</text>`;
+      const sn = tm === 360 ? 'Frühschicht' : tm === 840 ? 'Spätschicht' : tm === 1320 ? 'Nacht' : null;
+      if (sn) { s += `<line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${H - pb}" stroke="var(--axis)"/>`; if (X(i) < W - pr - 70) s += `<text x="${X(i) + 6}" y="${H - pb - 6}" font-size="10.5" fill="var(--ink-2)">${sn}</text>`; }
+    });
+  }
+  for (const [val, col, name] of [[c.warn, 'var(--warn)', 'Warnung'], [c.alarm, 'var(--crit)', 'Alarm']]) {
+    if (val == null || val < lo || val > hi) continue;
+    s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(val)}" y2="${Y(val)}" stroke="${col}" stroke-opacity=".75"/>`;
+    if (ax) s += `<text x="${pl + 4}" y="${Y(val) - 4}" font-size="10.5" fill="var(--ink-2)">${name} ab ${nf(val)} %</text>`;
+  }
+  const pts = v.map((val, i) => `${X(i).toFixed(1)},${Y(val).toFixed(1)}`);
+  s += `<path d="M${pts.join('L')}L${X(n - 1)},${H - pb}L${pl},${H - pb}Z" fill="var(--accent)" fill-opacity=".1"/>`;
+  s += `<path d="M${pts.join('L')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  s += `<circle cx="${X(n - 1)}" cy="${Y(v[n - 1])}" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/>`;
+  if (HOVER.id === el.dataset.chart) {
+    const i = clamp(HOVER.idx, 0, n - 1);
+    s += `<line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${H - pb}" stroke="var(--ink-2)"/><circle cx="${X(i)}" cy="${Y(v[i])}" r="4.5" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/>`;
+  }
+  el.innerHTML = s + '</svg>';
+  c.geo = {pl, pr, W, n};
+}
+function lineTip(c, i) { return `<b>${esc(c.fmt(c.vals[i]))}</b> · ${i === c.vals.length - 1 ? 'jetzt' : hhmm(c.times[i]) + ' Uhr'}`; }
+
+function drawBars(el, groups) {
+  const W = el.clientWidth, H = el.clientHeight; if (W < 30) return;
+  const pl = 40, pr = 10, pt = 12, pb = 26, n = groups.length, band = (W - pl - pr) / n, bw = Math.min(24, band * 0.28);
+  const Y = v => pt + (H - pt - pb) * (1 - clamp(v, 0, 100) / 100);
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Säulendiagramm: Auslastung je Bereich, Früh- und Spätschicht">`;
+  for (const g of [0, 25, 50, 75, 100]) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(g)}" y2="${Y(g)}" stroke="${g ? 'var(--line)' : 'var(--axis)'}"/><text x="${pl - 6}" y="${Y(g) + 4}" text-anchor="end" font-size="11" fill="var(--ink-2)">${g} %</text>`;
+  s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(uWarn())}" y2="${Y(uWarn())}" stroke="var(--warn)" stroke-opacity=".75"/><text x="${W - pr - 2}" y="${Y(uWarn()) - 4}" text-anchor="end" font-size="10.5" fill="var(--ink-2)">Warnung ab ${nf(uWarn())} %</text>`;
+  const bar = (x, v, col) => { const y = Y(v), b = Y(0), r = Math.min(4, (b - y) / 2); return `<path d="M${x},${b}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${b}Z" fill="${col}"/>`; };
+  groups.forEach((g, i) => {
+    const cx = pl + band * (i + 0.5);
+    s += bar(cx - bw - 1, g.a, 'var(--accent)') + bar(cx + 1, g.b, 'var(--series-2)');
+    s += `<rect x="${cx - bw - 6}" y="${pt}" width="${bw + 5}" height="${H - pt - pb}" fill="transparent" data-tip="${esc(`<b>${nf(g.a, 1)} %</b> · ${g.label}, ${shName('F', true)}`)}"/>`;
+    s += `<rect x="${cx + 1}" y="${pt}" width="${bw + 5}" height="${H - pt - pb}" fill="transparent" data-tip="${esc(`<b>${nf(g.b, 1)} %</b> · ${g.label}, ${shName('S', true)}`)}"/>`;
+    s += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="11.5" fill="var(--ink-2)">${esc(g.label)}</text>`;
+  });
+  el.innerHTML = s + '</svg>';
+}
+document.addEventListener('pointermove', e => {
+  const t = e.target instanceof Element ? e.target : null;
+  const ch = t && t.closest('.chart[data-chart]');
+  if (ch && CH[ch.dataset.chart] && CH[ch.dataset.chart].geo) {
+    const c = CH[ch.dataset.chart], g = c.geo, r = ch.getBoundingClientRect();
+    const prev = HOVER.id;
+    HOVER = {id: ch.dataset.chart, idx: clamp(Math.round((e.clientX - r.left - g.pl) / (g.W - g.pl - g.pr) * (g.n - 1)), 0, g.n - 1)};
+    if (prev && prev !== HOVER.id) { const o = document.querySelector(`.chart[data-chart="${prev}"]`); if (o) drawLine(o); }
+    drawLine(ch); showTip(lineTip(c, HOVER.idx), e.clientX, e.clientY);
+    return;
+  }
+  if (HOVER.id) { const o = document.querySelector(`.chart[data-chart="${HOVER.id}"]`); HOVER = {id: null, idx: 0}; if (o) drawLine(o); }
+  const d = t && t.closest('[data-tip]');
+  if (d) showTip(d.dataset.tip, e.clientX, e.clientY); else hideTip();
+});
+document.documentElement.addEventListener('pointerleave', hideTip);
+
+/* ───────── Kennzahl-Karte ───────── */
+function kpiCard(k, full) {
+  const v = L[k.id];
+  let st = kStatus(k, v), valTxt = nf(v, k.d), unit = k.unit, extra = '';
+  if (k.id === 'engpass') { extra = A[L.engpassArea].name; if (L.downArea) { st = 2; valTxt = 'Stillstand'; unit = ''; } }
+  if (k.id === 'wait' && L.waitArea) extra = `vor Übergabe ${A[L.waitArea].name} → ${A[NEXT[L.waitArea]].name}`;
+  const sr = series(k.id), [w, a] = thrTxt(k);
+  CH['k-' + k.id] = Object.assign(CH['k-' + k.id] || {}, {vals: sr.vals, times: sr.times, warn: k.warn, alarm: k.alarm, min: k.min, max: k.max, floor: k.floor, fmt: x => kFmt(k, x), label: k.name + ', Trend der letzten 8 Stunden'});
+  return `<article class="kpi s${st}">
+    <header><h3>${esc(k.name)}</h3>${pill(st, LVLTXT[st])}</header>
+    <p class="val">${valTxt}<small>${esc(unit)}${extra ? (unit ? ' · ' : '') + esc(extra) : ''}</small></p>
+    <p class="cap">Trend letzte 8 Stunden</p>
+    <div class="chart" data-chart="k-${k.id}" style="height:${full ? 52 : 46}px"></div>
+    <p class="thr">Ziel ${esc(k.tgt)} · Warnung ${esc(w)} · Alarm ${esc(a)}</p>
+    ${full ? `<p class="shifts"><span>${shName('F')} <b>${esc(kFmt(k, shiftVal(k, 'F')))}</b></span><span>${shName('S')} <b>${esc(kFmt(k, shiftVal(k, 'S')))}</b></span></p>` : ''}
+  </article>`;
+}
+const drawCharts = root => root.querySelectorAll('.chart[data-chart]').forEach(drawLine);
+
+/* ───────── Anlagenlayout ───────── */
+const POS = {WE: [10, 14], RET: [10, 178], AKL: [192, 96], FT: [374, 96], KOM: [556, 96], SORT: [738, 96], PACK: [920, 96], WA: [1102, 96]};
+const NW = 148, NH = 120, NODE = {}, EDGE = [];
+(function buildPlant() {
+  const svg = $('#plant');
+  let s = `<defs><marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="var(--edge)"/></marker><marker id="arrx" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="var(--crit)"/></marker></defs>`;
+  s += `<text class="capt" x="10" y="161">Inbound</text><text class="capt" x="192" y="84">Lager</text><text class="capt" x="374" y="84">Outbound</text>`;
+  s += `<path class="edge" data-e="0" d="M158 74H175V132H190"/><path class="edge" data-e="1" d="M158 238H175V180H190"/>`;
+  for (let i = 2; i < EDGES.length; i++) { const [x, y] = POS[EDGES[i][0]]; s += `<path class="edge" data-e="${i}" d="M${x + NW} ${y + 60}H${x + NW + 32}"/>`; }
+  for (const a of AREAS) {
+    const [x, y] = POS[a.id];
+    s += `<g class="node" data-area="${a.id}" tabindex="0" role="button">
+      <rect class="box" x="${x}" y="${y}" width="${NW}" height="${NH}" rx="8"/>
+      <rect class="stripe lvl0" x="${x}" y="${y + 10}" width="4" height="${NH - 20}" rx="2"/>
+      <text class="nm" x="${x + 16}" y="${y + 25}">${a.name}</text>
+      <circle class="i0 lvl0" cx="${x + 21}" cy="${y + 41}" r="5"/>
+      <path class="i1 lvl1" d="M${x + 21} ${y + 35.5} ${x + 27} ${y + 46}H${x + 15}Z"/>
+      <rect class="i2 lvl2" x="${x + 16}" y="${y + 36}" width="10" height="10" rx="2"/>
+      <text class="st" x="${x + 32}" y="${y + 45}"></text>
+      <text class="v" x="${x + 16}" y="${y + 81}"></text>
+      <text class="th" x="${x + 16}" y="${y + 98}"></text>
+      <rect class="trk" x="${x + 16}" y="${y + 105}" width="${NW - 32}" height="5" rx="2.5"/>
+      <rect class="fill lvl0" x="${x + 16}" y="${y + 105}" width="0" height="5" rx="2.5"/>
+      <g class="eng"><rect x="${x + NW - 72}" y="${y - 9}" width="64" height="18" rx="9" fill="var(--ink)"/><text x="${x + NW - 40}" y="${y + 4}" text-anchor="middle" font-size="10.5" font-weight="600" letter-spacing=".08em" fill="var(--bg)" style="font-family:var(--font-display)">ENGPASS</text></g>
+    </g>`;
+  }
+  svg.innerHTML = s;
+  svg.querySelectorAll('.node').forEach(g => {
+    const q = c => g.querySelector(c);
+    NODE[g.dataset.area] = {g, stripe: q('.stripe'), i: [q('.i0'), q('.i1'), q('.i2')], st: q('.st'), v: q('.v'), th: q('.th'), fill: q('.fill'), eng: q('.eng')};
+    const pick = () => { selected = g.dataset.area; selTouched = true; renderLeitstand(); };
+    g.addEventListener('click', pick);
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+  });
+  svg.querySelectorAll('.edge').forEach(p => { EDGE[+p.dataset.e] = p; });
+})();
+
+/* ───────── Leitstand rendern ───────── */
+const durTxt = (sec, precise) => precise && sec < 600 ? `${Math.floor(sec / 60)}:${p2(sec % 60)} min` : `${Math.round(sec / 60)} min`;
+const thr10 = v => nf(Math.round(v / 10) * 10);
+function renderLeitstand() {
+  const F = S.fault, now = nowSec();
+  $('#tiles').innerHTML = KPIS.filter(k => k.lvl === 1).map(k => kpiCard(k, false)).join('');
+  drawCharts($('#tiles'));
+
+  for (const a of AREAS) {
+    const n = NODE[a.id], st = S.a[a.id], s = areaStatus(a.id);
+    n.g.classList.toggle('sel', selected === a.id);
+    n.g.setAttribute('aria-label', `${a.name}: ${s.label}, Auslastung ${nf(st.util * 100)} Prozent. Details anzeigen`);
+    n.stripe.setAttribute('class', 'stripe lvl' + s.lvl);
+    n.i.forEach((el, i) => { el.style.display = i === s.lvl ? '' : 'none'; });
+    n.st.textContent = s.label;
+    n.v.textContent = nf(st.util * 100) + ' %';
+    n.th.textContent = `${thr10(st.thr)} / ${nf(a.nominal)} ${a.us}`;
+    n.fill.setAttribute('width', (NW - 32) * Math.min(1, st.util));
+    n.fill.setAttribute('class', 'fill lvl' + s.lvl);
+    n.eng.style.display = L.engpassArea === a.id ? '' : 'none';
+  }
+  EDGES.forEach(([from, to], i) => {
+    const f = Math.min(S.a[from].f, S.a[to].f, S.a[from].extDown || S.a[to].extDown ? 0 : 1);
+    EDGE[i].setAttribute('class', 'edge' + (f < 0.25 ? ' stop' : f < 0.75 ? ' slow' : ''));
+  });
+
+  const lage = $('#lage');
+  if (F) {
+    const el = now - F.inc.s, a = A[F.area];
+    lage.className = 'lage s2';
+    lage.textContent = `Stillstand ${a.name} seit ${durTxt(el, true)}. Entgangener Durchsatz: ${nf(F.lost)} ${a.unit.split('/')[0]}.` +
+      (F.outbound ? ` Auftragsrückstand: +${nf(S.extra - F.extra0)} Aufträge. Cut-off-Prognose: ${nf(L.cutoff - F.cut0, 1)} Prozentpunkte.` : ' Der Outbound läuft weiter, das Lager puffert.');
+  } else if (L.downArea) {
+    lage.className = 'lage s2';
+    lage.textContent = `Stillstand ${A[L.downArea].name}, gemeldet über die Datenschnittstelle.`;
+  } else if (S.extra > 0.5) {
+    lage.className = 'lage s1';
+    lage.textContent = `Aufholbetrieb nach der Störung. Rückstand aus der Störung: noch +${nf(S.extra)} Aufträge.`;
+  } else {
+    const e = L.engpassArea, lv = areaStatus(e).lvl;
+    lage.className = 'lage s' + lv;
+    lage.textContent = `Keine Störung mit Stillstand. Engpass: ${A[e].name} mit ${nf(L.engpass)} % Auslastung.`;
+  }
+  const btn = $('#simBtn');
+  btn.textContent = F ? 'Störung beheben' : 'Störung auslösen';
+  btn.className = 'btn ' + (F ? 'primary' : 'danger');
+  $('#simArea').disabled = !!F;
+
+  /* Bereichsdetail */
+  const a = A[selected], st = S.a[selected], s = areaStatus(selected), sr = series('u_' + selected), x = EXT.areas[selected];
+  CH.detail = Object.assign(CH.detail || {}, {vals: sr.vals, times: sr.times, axis: true, min: 0, max: 100, warn: uWarn(), alarm: uAlarm(), fmt: v => nf(v, 1) + ' %', label: `Auslastung ${a.name}, letzte 8 Stunden`});
+  const extra = selected === 'AKL' ? `<div><dt>Lagerfüllgrad</dt><dd>${nf(L.fill, 1)} %</dd></div>`
+    : selected === 'SORT' ? `<div><dt>Rezirkulationsquote</dt><dd>${nf(L.recirc, 1)} %</dd></div>`
+    : selected === 'KOM' ? `<div><dt>Picks je besetztem Platz</dt><dd>${nf(L.picks)} <small>Picks/h</small></dd></div>` : '';
+  const open = INC.filter(i => i.area === selected && !i.e);
+  $('#detail').innerHTML = `
+    <div class="card-h">
+      <div><h2>${esc(a.long || a.name)}</h2><p class="hint">${esc(a.desc)}</p></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${L.engpassArea === selected ? '<span class="tag">Engpass</span>' : ''}${pill(s.lvl, s.label)}</div>
+    </div>
+    <dl class="stats">
+      <div><dt>Auslastung</dt><dd>${nf(st.util * 100, 1)} %</dd></div>
+      <div><dt>Durchsatz Ist / Nenn</dt><dd>${thr10(st.thr)} / ${nf(a.nominal)} <small>${a.us}</small></dd></div>
+      <div><dt>Verfügbarkeit (60 min)</dt><dd>${nf(L.avail[selected], 1)} %</dd></div>
+      <div><dt>Wartezeit vor Übergabe</dt><dd>${NEXT[selected] && L.downArea !== selected ? nf(st.wait) + ' s' : 'entfällt'}</dd></div>
+      <div><dt>MTBF (30 Tage)</dt><dd>${nf(OPH / N30[selected], 1)} h</dd></div>
+      <div><dt>MTTR (30 Tage)</dt><dd>${nf(MTTR[selected], 1)} min</dd></div>
+      ${extra}
+    </dl>
+    <h3>Auslastung, letzte 8 Stunden</h3>
+    <div class="chart" data-chart="detail" style="height:200px"></div>
+    <p class="hint">Zielkorridor ${esc(K.engpass.tgt)}. ${open.length ? 'Offene Störung: ' + esc(open[0].text) + '.' : 'Keine offene Störung in diesem Bereich.'} Datenquelle: ${x ? 'externe Messwerte, letzte Nachricht ' + hhmm(x.at / 60) + ' Uhr' : 'Simulator'}.</p>`;
+  drawCharts($('#detail'));
+
+  /* Störungsliste */
+  const stLvl = {offen: 2, 'in Bearbeitung': 1, behoben: 0};
+  $('#incBody').innerHTML = INC.filter(i => !i.e || i.s > now - 86400).sort((p, q) => q.s - p.s).map(i => `<tr>
+    <td class="nw">${dayTime(i.s)}</td><td class="nw">${esc(A[i.area].name)}</td><td>${esc(i.text)}</td>
+    <td class="nw">${cap1(i.prio)}</td><td>${pill(stLvl[i.status], cap1(i.status))}</td>
+    <td>${esc(i.owner)}</td><td class="n">${durTxt((i.e || now) - i.s, i.sim)}</td></tr>`).join('');
+}
+
+/* ───────── Kennzahlen rendern ───────── */
+function renderKennzahlen() {
+  $('#kpiL1').innerHTML = KPIS.filter(k => k.lvl === 1).map(k => kpiCard(k, true)).join('');
+  $('#kpiL3').innerHTML = KPIS.filter(k => k.lvl === 3).map(k => kpiCard(k, true)).join('');
+  drawCharts($('#kpiL1')); drawCharts($('#kpiL3'));
+  $('#thF').textContent = shName('F') + ' Ø'; $('#thS').textContent = shName('S') + ' Ø';
+  const rf = shiftRange('F'), rs = shiftRange('S');
+  $('#legF').textContent = `Frühschicht ${rf.day}${rf.running ? ' (läuft)' : ''}`;
+  $('#legS').textContent = `Spätschicht ${rs.day}${rs.running ? ' (läuft)' : ''}`;
+  $('#areaHint').textContent = `Zielkorridor ${K.engpass.tgt}. Warnung ab ${nf(uWarn())} %, Alarm ab ${nf(uAlarm())} %. Die Schichtspalten zeigen Mittelwerte der Auslastung.`;
+  $('#areaBody').innerHTML = AREAS.map(a => {
+    const st = S.a[a.id], s = areaStatus(a.id), k = K['u_' + a.id];
+    return `<tr><td class="nw">${esc(a.long || a.name)}${L.engpassArea === a.id ? ' <span class="tag">Engpass</span>' : ''}</td>
+      <td class="nw"><span class="meter m${s.lvl}"><i style="width:${Math.min(100, st.util * 100).toFixed(1)}%"></i></span>${nf(st.util * 100, 1)} %</td>
+      <td class="n">${thr10(st.thr)} / ${nf(a.nominal)} ${a.us}</td>
+      <td class="n">${nf(shiftVal(k, 'F'), 1)} %</td><td class="n">${nf(shiftVal(k, 'S'), 1)} %</td>
+      <td class="n">${nf(L.avail[a.id], 1)} %</td><td class="n">${NEXT[a.id] ? nf(st.wait) + ' s' : 'entfällt'}</td><td>${pill(s.lvl, s.label)}</td></tr>`;
+  }).join('');
+  drawBars($('#shiftBars'), AREAS.map(a => ({label: a.name, a: shiftVal(K['u_' + a.id], 'F'), b: shiftVal(K['u_' + a.id], 'S')})));
+}
+
+/* ───────── Steckbriefe ───────── */
+let sheetLvl = 0;
+function renderSheets() {
+  $('#sheets').innerHTML = KPIS.filter(k => !sheetLvl || k.lvl === sheetLvl).map(k => {
+    const [w, a] = thrTxt(k);
+    return `<article class="card sheet">
+      <div><span class="lv">Ebene ${k.lvl} · ${['', 'Top-Kennzahl', 'Bereichskennzahl', 'Diagnosekennzahl'][k.lvl]}</span><h2>${esc(k.name)}</h2></div>
+      <p>${esc(k.def)}</p>
+      <p class="formula">${esc(k.formula)}</p>
+      <dl>
+        <dt>Einheit</dt><dd>${esc(k.unit)}</dd>
+        <dt>Datenquelle</dt><dd>${esc(k.src)}</dd>
+        <dt>Messfrequenz</dt><dd>${esc(k.freq)}</dd>
+        <dt>Zielwert</dt><dd>${esc(k.tgt)}</dd>
+        <dt>Warnschwelle</dt><dd>${esc(w)}</dd>
+        <dt>Alarmschwelle</dt><dd>${esc(a)}</dd>
+        <dt>Verantwortlich</dt><dd>${esc(k.owner)}</dd>
+        <dt>Maßnahme bei Überschreitung</dt><dd>${esc(k.action)}</dd>
+      </dl></article>`;
+  }).join('');
+}
+$('#chips').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  sheetLvl = +b.dataset.l;
+  $('#chips').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  renderSheets();
+});
+
+/* ───────── Schichtbericht ───────── */
+let summaryText = '';
+function renderReport() {
+  const sel = $('#repShift');
+  for (const o of sel.options) { const r = shiftRange(o.value); o.textContent = `${SHIFTS[o.value].long} ${r.day} (${r.running ? 'läuft' : 'abgeschlossen'})`; }
+  const sh = sel.value, other = sh === 'F' ? 'S' : 'F', R0 = shiftRange(sh), now = nowSec(), running = R0.running;
+  const name = SHIFTS[sh].long, dateTxt = new Date(MID + R0.from * 60000).toLocaleDateString('de-DE', {weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric'});
+  const ids = ['engpass', 'verf', 'rueck', 'cutoff', 'dlz', 'fill', 'recirc', 'wait', 'mttr'];
+  const val = (k, s) => k.id !== 'verf' ? shiftVal(k, s) : mean(AREAS.map(a => mean(shiftArr(availH[a.id], liveAvail(a.id), s)))) * 100;
+  const rows = ids.map(id => { const k = K[id], v = val(k, sh); return {k, v, st: kStatus(k, v), o: val(k, other)}; });
+  const incs = INC.filter(i => i.s >= R0.from * 60 && i.s < R0.end * 60 && i.s <= now).map(i => ({...i, dur: ((i.e || now) - i.s)})).sort((a, b) => b.dur - a.dur);
+  const top = incs.slice(0, 3);
+  const um = AREAS.map(a => ({a, v: shiftVal(K['u_' + a.id], sh)})).sort((x, y) => y.v - x.v)[0];
+  const R = Object.fromEntries(rows.map(r => [r.k.id, r]));
+  const sumMin = Math.round(incs.reduce((s, i) => s + i.dur, 0) / 60);
+  const need = rows.filter(r => r.st > 0).map(r => `${r.k.name} (${kFmt(r.k, r.v)}, ${LVLTXT[r.st]})`);
+  summaryText =
+    `${name} am ${dateTxt}, Stand ${hhmm(R0.to)} Uhr${running ? ' (Schicht läuft)' : ' (Schicht abgeschlossen)'}. ` +
+    `Die Engpassauslastung lag im Schichtmittel bei ${nf(R.engpass.v, 1)} %; über die ganze Schicht am stärksten ausgelastet war der Bereich ${um.a.long || um.a.name} mit ${nf(um.v, 1)} %. ` +
+    `Die technische Verfügbarkeit betrug ${nf(R.verf.v, 1)} % (Ziel mindestens 98 %). ` +
+    (incs.length ? `Es ${incs.length === 1 ? 'wurde 1 Störung' : `wurden ${incs.length} Störungen`} mit zusammen ${sumMin} Minuten Dauer erfasst; die längste betraf den Bereich ${A[top[0].area].name} (${Math.round(top[0].dur / 60)} min). ` : 'Es wurden keine Störungen erfasst. ') +
+    `Der Auftragsrückstand ${running ? `beträgt aktuell ${nf(R.rueck.v)} Aufträge` : `lag zum Schichtende bei ${nf(R.rueck.v)} Aufträgen`} (Ziel höchstens 2.000), die Cut-off-Erreichung lag im Mittel bei ${nf(R.cutoff.v, 1)} %. ` +
+    (need.length ? `Handlungsbedarf: ${need.join('; ')}.` : 'Alle Kennzahlen lagen im Schichtmittel innerhalb der Schwellwerte.');
+  $('#report').innerHTML = `
+    <div><span class="cap">Schichtbericht Intralogistik · Datenquelle: ${esc(srcLabel())}</span><h2>${name}, ${esc(dateTxt)}, ${hhmm(R0.from)} bis ${hhmm(R0.to)} Uhr</h2></div>
+    <h3>Zusammenfassung</h3>
+    <p class="summary" id="summary">${esc(summaryText)}</p>
+    <h3>Kennzahlen der Schicht</h3>
+    <div class="scroll"><table style="min-width:620px">
+      <thead><tr><th>Kennzahl</th><th class="n">${running ? 'Schicht bisher' : 'Schichtwert'}</th><th class="n">Ziel</th><th>Status</th><th class="n">${esc(shName(other, true))}</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td>${esc(r.k.name)}${r.k.agg === 'last' ? ' <span class="cap">(Stand)</span>' : ' <span class="cap">(Mittel)</span>'}</td><td class="n">${esc(kFmt(r.k, r.v))}</td><td class="n">${esc(r.k.tgt)}</td><td>${pill(r.st, LVLTXT[r.st])}</td><td class="n">${esc(kFmt(r.k, r.o))}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <h3>Die drei längsten Störungen</h3>
+    ${top.length ? `<div class="scroll"><table style="min-width:620px">
+      <thead><tr><th>Beginn</th><th>Bereich</th><th>Störung</th><th>Priorität</th><th>Status</th><th class="n">Dauer</th></tr></thead>
+      <tbody>${top.map(i => `<tr><td class="nw">${hhmm(i.s / 60)}</td><td class="nw">${esc(A[i.area].name)}</td><td>${esc(i.text)}</td><td>${cap1(i.prio)}</td><td class="nw">${cap1(i.status)}</td><td class="n">${durTxt(i.dur, i.sim)}</td></tr>`).join('')}</tbody>
+    </table></div>` : '<p class="hint">In dieser Schicht wurden keine Störungen erfasst.</p>'}
+    <p class="hint">Verteiler: Bereichsleitung Logistik, Betriebstechnik, Schichtführung der Folgeschicht.</p>`;
+  $('#repMsg').textContent = `Stand ${hhmm(now / 60)} Uhr`;
+}
+async function copyText(text, msgEl, okMsg, fallbackEl) {
+  try { await navigator.clipboard.writeText(text); msgEl.textContent = okMsg; }
+  catch (err) {
+    const r = document.createRange(); r.selectNodeContents(fallbackEl);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    msgEl.textContent = 'Text ist markiert. Mit Strg+C kopieren.';
+  }
+}
+$('#repShift').value = shiftRange('F').running ? 'F' : 'S';
+$('#repShift').addEventListener('change', renderReport);
+$('#repRefresh').addEventListener('click', renderReport);
+$('#repCopy').addEventListener('click', () => copyText(summaryText, $('#repMsg'), 'Zusammenfassung kopiert.', $('#summary')));
+let standalone = false; try { standalone = window.self === window.top; } catch (err) {}
+if (standalone) { $('#repPrint').hidden = false; $('#repPrint').addEventListener('click', () => window.print()); }
+
+/* ───────── Datenschnittstelle rendern ───────── */
+const EXAMPLES = {
+  m: () => ({type: 'measurements', timestamp: iso(nowSec()),
+    areas: [{id: 'SORT', throughput: Math.round(A.SORT.nominal * 0.97), waitSeconds: 95, available: true}, {id: 'PACK', throughput: Math.round(A.PACK.nominal * 0.93), waitSeconds: 70, available: true}],
+    system: {backlogOrders: 2640, recirculationPercent: 6.8}}),
+  i: () => ({type: 'incident', id: 'INC-EXT-001', area: 'FT', priority: 'mittel', status: 'offen', text: 'Behälterfördertechnik: Weiche W07 schaltet verzögert', owner: 'Instandhaltung (intern)', start: iso(nowSec())}),
+  c: () => ({type: 'config', areas: [{id: 'SORT', nominal: 10000}, {id: 'KOM', nominal: 7800}], thresholds: {utilizationWarn: 80, utilizationAlarm: 92}})
+};
+const setExample = key => { $('#apiText').value = JSON.stringify(EXAMPLES[key](), null, 2); };
+function showApiResult(res) {
+  const m = $('#apiMsg');
+  m.className = 'msg ' + (res.ok ? 'ok' : 'err');
+  m.textContent = res.ok ? res.applied.join('\n') : 'Nicht übernommen:\n' + res.errors.join('\n');
+}
+$('#apiEx').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setExample(b.dataset.ex); });
+$('#apiSend').addEventListener('click', () => showApiResult(ingest($('#apiText').value, 'Einfügen')));
+$('#apiFile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { $('#apiText').value = String(rd.result); showApiResult(ingest(String(rd.result), 'Datei')); };
+  rd.readAsText(f); e.target.value = '';
+});
+$('#apiReset').addEventListener('click', () => { resetExt(); $('#apiMsg').className = 'msg'; $('#apiMsg').textContent = 'Externe Daten verworfen.'; });
+$('#snapCopy').addEventListener('click', () => copyText(JSON.stringify(snapshot(), null, 2), $('#snapMsg'), 'JSON kopiert.', $('#snap')));
+let pollTimer = null;
+async function pollOnce() {
+  try {
+    const r = await fetch($('#pollUrl').value, {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    showApiResult(ingest(await r.text(), 'Abruf'));
+  } catch (err) {
+    EXT.log.unshift({t: nowSec(), via: 'Abruf', ok: false, text: 'Abruf fehlgeschlagen: ' + err.message}); EXT.log.length = Math.min(EXT.log.length, 8);
+    $('#apiMsg').className = 'msg err'; $('#apiMsg').textContent = 'Abruf fehlgeschlagen: ' + err.message + '. Adresse und CORS-Freigabe des Servers prüfen.';
+  }
+}
+if (standalone) {
+  $('#pollBox').hidden = false;
+  $('#pollBtn').addEventListener('click', () => {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    else if ($('#pollUrl').value.trim()) { pollOnce(); pollTimer = setInterval(pollOnce, 5000); }
+    else { $('#apiMsg').className = 'msg err'; $('#apiMsg').textContent = 'Bitte zuerst eine Adresse eintragen.'; }
+    $('#pollBtn').textContent = pollTimer ? 'Abruf stoppen' : 'Abruf starten';
+  });
+} else $('#pollNote').hidden = false;
+setExample('m');
+
+function renderApi() {
+  const n = extAreas(), sysN = Object.keys(EXT.sys).length;
+  $('#srcTxt').textContent = !hasExt()
+    ? 'Der eingebaute Simulator erzeugt alle Messwerte. Sobald eine Nachricht eingespielt wird, haben deren Werte Vorrang.'
+    : `Externe Messwerte für ${n} von ${AREAS.length} Bereichen und ${sysN} Systemwerte. ${EXT.count} Nachrichten übernommen, zuletzt um ${hhmm(EXT.last / 60)} Uhr. Alle übrigen Werte liefert der Simulator.`;
+  $('#apiReset').disabled = !hasExt() && !INC.some(i => i.ext) && AREAS.every(a => a.nominal === a.nominal0) && uWarn() === 85 && uAlarm() === 95;
+  $('#apiAreas').innerHTML = AREAS.map(a => `<tr><td><code>${a.id}</code></td><td>${esc(a.long || a.name)}</td><td class="n">${nf(a.nominal)} ${a.unit}</td><td>${EXT.areas[a.id] ? 'extern' : 'Simulator'}</td></tr>`).join('');
+  $('#apiLog').innerHTML = EXT.log.length ? EXT.log.map(l => `<tr><td class="nw">${hhmm(l.t / 60)}:${p2(mod(l.t, 60))}</td><td class="nw">${esc(l.via)}</td><td>${pill(l.ok ? 0 : 2, l.ok ? 'Übernommen' : 'Abgelehnt')} ${esc(l.text)}</td></tr>`).join('') : '<tr><td colspan="3" class="cap">Noch keine Nachricht eingegangen.</td></tr>';
+  const pre = $('#snap');
+  if (!pre.matches(':hover') && document.activeElement !== pre) pre.textContent = JSON.stringify(snapshot(), null, 2);
+}
+
+/* ───────── Steuerung ───────── */
+$('#simArea').innerHTML = AREAS.map(a => `<option value="${a.id}"${a.id === 'SORT' ? ' selected' : ''}>${esc(a.long || a.name)}</option>`).join('');
+$('#simBtn').addEventListener('click', () => { if (S.fault) endFault(); else startFault($('#simArea').value); step(0); render(); });
+$('#dateTxt').textContent = D0.toLocaleDateString('de-DE', {weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric'});
+$('#foot').textContent = 'Solange keine externe Quelle über die Datenschnittstelle angebunden ist, erzeugt ein eingebauter Simulator die Messwerte und Störungen. Anlagenbereiche, Nennleistungen, Zielwerte und Schwellwerte sind Annahmen und lassen sich über die Datenschnittstelle anpassen.';
+
+const TABS = ['leitstand', 'kennzahlen', 'steckbriefe', 'schichtbericht', 'schnittstelle'];
+let tab = 'leitstand';
+function route() {
+  const hsh = location.hash.slice(1);
+  tab = TABS.includes(hsh) ? hsh : 'leitstand';
+  for (const t of TABS) $('#tab-' + t).classList.toggle('on', t === tab);
+  document.querySelectorAll('.tabs a').forEach(a => { if (a.getAttribute('href') === '#' + tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if (tab === 'schichtbericht') renderReport();
+  render();
+}
+function clock() { const now = nowSec(); $('#clock').textContent = `${p2(mod(now, 86400) / 3600)}:${p2(mod(now / 60, 60))}:${p2(mod(now, 60))}`; }
+function render() {
+  clock();
+  $('#shiftTxt').textContent = shiftNow();
+  $('#srcPillTxt').textContent = 'Datenquelle: ' + srcLabel();
+  $('#srcPill').classList.toggle('ext', hasExt());
+  if (tab === 'leitstand') renderLeitstand();
+  else if (tab === 'kennzahlen') renderKennzahlen();
+  else if (tab === 'schnittstelle') renderApi();
+}
+addEventListener('hashchange', route);
+addEventListener('resize', render);
+renderSheets();
+step(0);
+selected = L.engpassArea;
+route();
+setInterval(() => { step(TICK); render(); }, TICK * 1000);
+setInterval(clock, 1000);
+})();
+</script>
+</body>
+</html>
